@@ -1,0 +1,289 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { Check, Cloud, Copy, Download, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
+import { farbe, FARBEN, neueId } from "@/lib/gestaltung";
+import { useSpeicher } from "@/lib/speicher";
+import { istDaten } from "@/lib/sync";
+import type { Kategorie } from "@/lib/types";
+import { ICONS, KategorieAbzeichen, KategorieIcon } from "@/components/KategorieIcon";
+import { eingabeKlasse, Knopf } from "@/components/ui";
+
+export default function EinstellungenSeite() {
+  const { bereit } = useSpeicher();
+  if (!bereit) return null;
+  return (
+    <div className="mx-auto max-w-2xl space-y-6">
+      <h1 className="text-3xl font-black tracking-tight text-tinte sm:text-4xl">Einstellungen</h1>
+      <SyncKarte />
+      <KategorienKarte />
+      <BackupKarte />
+    </div>
+  );
+}
+
+function Karte({ titel, text, children }: { titel: string; text?: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-3xl border-2 border-linie bg-white p-5 sm:p-6">
+      <h2 className="text-xl font-black text-tinte">{titel}</h2>
+      {text && <p className="mt-1 text-tinte-weich">{text}</p>}
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
+
+function SyncKarte() {
+  const { sync, syncEinrichten, syncVerbinden, syncTrennen, jetztSyncen } = useSpeicher();
+  const [eingabe, setEingabe] = useState("");
+  const [fehler, setFehler] = useState("");
+  const [kopiert, setKopiert] = useState(false);
+
+  if (!sync.code) {
+    return (
+      <Karte
+        titel="Geräte synchronisieren"
+        text="Mit einem Sync-Code hast du deine Übungen und Trainings auf Handy, Tablet und PC – ohne Login."
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="rounded-2xl bg-papier p-4">
+            <p className="font-extrabold text-tinte">Erstes Gerät</p>
+            <p className="mt-1 text-sm text-tinte-weich">Erzeugt einen neuen Code und lädt deine Daten hoch.</p>
+            <Knopf onClick={syncEinrichten} className="mt-3 w-full">
+              <Cloud className="h-5 w-5" strokeWidth={2.6} />
+              Sync einrichten
+            </Knopf>
+          </div>
+          <div className="rounded-2xl bg-papier p-4">
+            <p className="font-extrabold text-tinte">Code schon vorhanden?</p>
+            <p className="mt-1 text-sm text-tinte-weich">Daten dieses Geräts werden zusammengeführt.</p>
+            <div className="mt-3 flex gap-2">
+              <input
+                value={eingabe}
+                onChange={(e) => {
+                  setEingabe(e.target.value);
+                  setFehler("");
+                }}
+                placeholder="XXXX-XXXX-XXXX"
+                autoCapitalize="characters"
+                className={`${eingabeKlasse} font-extrabold uppercase tracking-wider`}
+              />
+              <Knopf
+                art="weiss"
+                onClick={() => {
+                  if (!syncVerbinden(eingabe)) setFehler("Der Code hat 12 Zeichen, z. B. AB3K-7PQR-W2XZ.");
+                }}
+              >
+                Verbinden
+              </Knopf>
+            </div>
+            {fehler && <p className="mt-2 text-sm font-bold text-red-600">{fehler}</p>}
+          </div>
+        </div>
+      </Karte>
+    );
+  }
+
+  const status = {
+    ok: { text: "Alles synchronisiert", klasse: "text-emerald-600" },
+    laeuft: { text: "Synchronisiere …", klasse: "text-primaer" },
+    offline: { text: sync.meldung, klasse: "text-amber-600" },
+    fehler: { text: sync.meldung, klasse: "text-red-600" },
+    aus: { text: "", klasse: "" },
+  }[sync.status];
+
+  return (
+    <Karte titel="Geräte synchronisieren" text="Gib diesen Code auf deinen anderen Geräten ein. Behalte ihn für dich – wer ihn kennt, sieht deine Daten.">
+      <div className="flex flex-col items-start gap-3 rounded-2xl bg-primaer-hell p-4 sm:flex-row sm:items-center">
+        <span className="font-mono text-2xl font-black tracking-[0.15em] text-primaer sm:text-3xl">{sync.code}</span>
+        <Knopf
+          art="weiss"
+          groesse="klein"
+          className="sm:ml-auto"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(sync.code!);
+              setKopiert(true);
+              setTimeout(() => setKopiert(false), 2000);
+            } catch {
+              // Zwischenablage gesperrt – Code steht ja sichtbar da.
+            }
+          }}
+        >
+          {kopiert ? <Check className="h-4 w-4" strokeWidth={3} /> : <Copy className="h-4 w-4" strokeWidth={2.6} />}
+          {kopiert ? "Kopiert" : "Kopieren"}
+        </Knopf>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <span className={`text-sm font-extrabold ${status.klasse}`}>{status.text}</span>
+        {sync.zuletzt && (
+          <span className="text-sm text-tinte-leise">
+            zuletzt {new Date(sync.zuletzt).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}
+          </span>
+        )}
+        <div className="ml-auto flex gap-2">
+          <Knopf art="weiss" groesse="klein" onClick={jetztSyncen}>
+            <RefreshCw className="h-4 w-4" strokeWidth={2.6} />
+            Jetzt
+          </Knopf>
+          <Knopf
+            art="leise"
+            groesse="klein"
+            onClick={() => {
+              if (confirm("Sync auf diesem Gerät beenden? Die Daten bleiben hier gespeichert.")) syncTrennen();
+            }}
+          >
+            Beenden
+          </Knopf>
+        </div>
+      </div>
+    </Karte>
+  );
+}
+
+function KategorienKarte() {
+  const { kategorien, daten, kategorieSpeichern, kategorieLoeschen } = useSpeicher();
+  const [offen, setOffen] = useState<string | null>(null);
+
+  function neu() {
+    const k: Kategorie = { id: neueId("k"), name: "Neue Kategorie", farbe: "pink", icon: "stern", geaendert: Date.now() };
+    kategorieSpeichern(k);
+    setOffen(k.id);
+  }
+
+  return (
+    <Karte titel="Kategorien" text="Name, Farbe und Icon anpassen oder eigene ergänzen.">
+      <ul className="space-y-2">
+        {kategorien.map((k) => {
+          const anzahl = daten.uebungen.filter((u) => u.kategorien.includes(k.id)).length;
+          const istOffen = offen === k.id;
+          return (
+            <li key={k.id} className="rounded-2xl border-2 border-linie">
+              <button
+                type="button"
+                onClick={() => setOffen(istOffen ? null : k.id)}
+                className="flex w-full items-center gap-3 p-2.5 text-left"
+              >
+                <KategorieAbzeichen k={k} groesse={38} />
+                <span className="flex-1 font-extrabold text-tinte">{k.name}</span>
+                <span className="text-sm font-bold text-tinte-leise">
+                  {anzahl} {anzahl === 1 ? "Übung" : "Übungen"}
+                </span>
+              </button>
+              {istOffen && (
+                <div className="space-y-3 border-t-2 border-linie p-3">
+                  <input
+                    value={k.name}
+                    onChange={(e) => kategorieSpeichern({ ...k, name: e.target.value })}
+                    className={eingabeKlasse}
+                    aria-label="Name"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(FARBEN).map(([s, f]) => (
+                      <button
+                        key={s}
+                        type="button"
+                        title={f.name}
+                        aria-label={f.name}
+                        onClick={() => kategorieSpeichern({ ...k, farbe: s })}
+                        className={`h-8 w-8 rounded-full border-[3px] ${k.farbe === s ? "border-tinte" : "border-white"}`}
+                        style={{ background: f.kraeftig }}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(ICONS).map(([s, { name }]) => (
+                      <button
+                        key={s}
+                        type="button"
+                        title={name}
+                        aria-label={name}
+                        onClick={() => kategorieSpeichern({ ...k, icon: s })}
+                        className="flex h-9 w-9 items-center justify-center rounded-xl"
+                        style={
+                          k.icon === s
+                            ? { background: farbe(k.farbe).kraeftig, color: "#fff" }
+                            : { background: "var(--color-papier)", color: "var(--color-tinte-weich)" }
+                        }
+                      >
+                        <KategorieIcon icon={s} className="h-4.5 w-4.5" />
+                      </button>
+                    ))}
+                  </div>
+                  <Knopf
+                    art="gefahr"
+                    groesse="klein"
+                    onClick={() => {
+                      const hinweis = anzahl ? ` Sie wird bei ${anzahl} Übung(en) entfernt.` : "";
+                      if (confirm(`Kategorie „${k.name}“ löschen?${hinweis}`)) kategorieLoeschen(k.id);
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" strokeWidth={2.6} />
+                    Löschen
+                  </Knopf>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <Knopf art="weiss" onClick={neu} className="mt-3">
+        <Plus className="h-4 w-4" strokeWidth={3} />
+        Kategorie hinzufügen
+      </Knopf>
+    </Karte>
+  );
+}
+
+function BackupKarte() {
+  const { daten, importieren } = useSpeicher();
+  const dateiRef = useRef<HTMLInputElement>(null);
+  const [meldung, setMeldung] = useState("");
+
+  function exportieren() {
+    const blob = new Blob([JSON.stringify(daten, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `nachwuchscoach-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function einlesen(datei: File) {
+    try {
+      const inhalt = JSON.parse(await datei.text());
+      if (!istDaten(inhalt)) throw new Error();
+      importieren(inhalt);
+      setMeldung(`Importiert: ${inhalt.uebungen.length} Übungen, ${inhalt.trainings.length} Trainings.`);
+    } catch {
+      setMeldung("Die Datei ist kein gültiges Nachwuchscoach-Backup.");
+    }
+  }
+
+  return (
+    <Karte titel="Backup" text={`Sichere alles als Datei (${daten.uebungen.length} Übungen, ${daten.trainings.length} Trainings). Beim Einlesen wird zusammengeführt, nichts überschrieben.`}>
+      <div className="flex flex-wrap gap-2">
+        <Knopf art="weiss" onClick={exportieren}>
+          <Download className="h-4 w-4" strokeWidth={2.6} />
+          Backup speichern
+        </Knopf>
+        <Knopf art="weiss" onClick={() => dateiRef.current?.click()}>
+          <Upload className="h-4 w-4" strokeWidth={2.6} />
+          Backup einlesen
+        </Knopf>
+        <input
+          ref={dateiRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => {
+            const datei = e.target.files?.[0];
+            if (datei) void einlesen(datei);
+            e.target.value = "";
+          }}
+        />
+      </div>
+      {meldung && <p className="mt-3 text-sm font-bold text-tinte-weich">{meldung}</p>}
+    </Karte>
+  );
+}

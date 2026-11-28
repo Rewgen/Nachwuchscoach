@@ -1,262 +1,231 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowUpDown, Search, SlidersHorizontal, X } from "lucide-react";
-import {
-  aktiveFilterAnzahl,
-  filtern,
-  LEERER_FILTER,
-  SCHWERPUNKTE,
-  SORTIERUNGEN,
-  STUNDENTEILE,
-  type Sortierung,
-} from "@/lib/katalog";
-import { useSpeicher } from "@/lib/speicher";
-import type { Stundenteil } from "@/lib/types";
-import { UEBUNGEN } from "@/lib/uebungen";
-import FilterPanel from "@/components/FilterPanel";
+import { LayoutGrid, Plus, Rows3, Search, X } from "lucide-react";
+import { ALTERSKLASSEN, farbe, ORTE, STUNDENTEILE } from "@/lib/gestaltung";
+import { filterAktiv, uebungenFiltern } from "@/lib/filter";
+import { LEERER_FILTER, useSpeicher, type UebungFilter } from "@/lib/speicher";
+import type { Uebung } from "@/lib/types";
+import { KategorieIcon } from "@/components/KategorieIcon";
 import UebungKarte from "@/components/UebungKarte";
-import { Chip } from "@/components/ui";
+import UebungTabelle from "@/components/UebungTabelle";
+import ZumTrainingDialog from "@/components/ZumTrainingDialog";
+import { KnopfLink, LeerBild, Pille } from "@/components/ui";
 
-export default function KatalogSeite() {
-  const { filter, setFilter, favoriten, fehlendesMaterial } = useSpeicher();
-  const [panelOffen, setPanelOffen] = useState(false);
+const SORTIERUNGEN: { wert: UebungFilter["sortierung"]; label: string }[] = [
+  { wert: "neu", label: "Neueste zuerst" },
+  { wert: "name", label: "Name A–Z" },
+  { wert: "kategorie", label: "Kategorie" },
+  { wert: "dauer", label: "Kürzeste zuerst" },
+];
+
+export default function UebungenSeite() {
+  const { bereit, daten, kategorien, kategorieNachId, filter, setFilter, ansicht, setAnsicht } = useSpeicher();
+  const [dialogFuer, setDialogFuer] = useState<Uebung | null>(null);
 
   const treffer = useMemo(
-    () => filtern(UEBUNGEN, filter, favoriten, fehlendesMaterial),
-    [filter, favoriten, fehlendesMaterial]
+    () => uebungenFiltern(daten.uebungen, filter, kategorieNachId),
+    [daten.uebungen, filter, kategorieNachId]
   );
 
-  // Zähler pro Stundenteil: alle Filter außer dem Stundenteil selbst.
-  const proTeil = useMemo(() => {
-    const ohneTeil = filtern(UEBUNGEN, { ...filter, stundenteile: [] }, favoriten, fehlendesMaterial);
-    const z: Record<string, number> = { alle: ohneTeil.length };
-    for (const u of ohneTeil) z[u.stundenteil] = (z[u.stundenteil] ?? 0) + 1;
-    return z;
-  }, [filter, favoriten, fehlendesMaterial]);
+  if (!bereit) return null;
 
-  const panelFilter = aktiveFilterAnzahl({ ...filter, stundenteile: [], schwerpunkte: [] });
-  const irgendeinFilter =
-    aktiveFilterAnzahl(filter) > 0 || filter.suche.trim() !== "" || fehlendesMaterial.size > 0;
-
-  const teilWaehlen = (t: Stundenteil | null) =>
-    setFilter((alt) => ({ ...alt, stundenteile: t ? [t] : [] }));
+  const anzahl = daten.uebungen.length;
+  const setze = <K extends keyof UebungFilter>(k: K, v: UebungFilter[K]) => setFilter((f) => ({ ...f, [k]: v }));
+  const genutzteKategorien = kategorien.filter((k) => daten.uebungen.some((u) => u.kategorien.includes(k.id)));
 
   return (
     <div>
-      <div className="mb-5 flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Übungen</h1>
-        <p className="text-sm text-slate-500">
-          {UEBUNGEN.length} Spiele und Übungen für Kinder- und Jugendleichtathletik – mit Aufbau-Skizze,
-          Ablauf und Variationen.
-        </p>
-      </div>
-
-      {/* Suche + Sortierung */}
-      <div className="flex gap-2">
-        <label className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="search"
-            value={filter.suche}
-            onChange={(e) => setFilter((alt) => ({ ...alt, suche: e.target.value }))}
-            placeholder="Suchen: Staffel, Hürden, Reifen, Fangspiel …"
-            className="h-11 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-[15px] text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
-          />
-        </label>
-        <label className="relative hidden sm:block">
-          <ArrowUpDown className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <select
-            value={filter.sortierung}
-            onChange={(e) =>
-              setFilter((alt) => ({ ...alt, sortierung: e.target.value as Sortierung }))
-            }
-            className="h-11 appearance-none rounded-lg border border-slate-200 bg-white pl-9 pr-8 text-sm text-slate-700 focus:border-sky-600 focus:outline-none"
-            aria-label="Sortierung"
-          >
-            {SORTIERUNGEN.map((s) => (
-              <option key={s.wert} value={s.wert}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          onClick={() => setPanelOffen(true)}
-          className="inline-flex h-11 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 lg:hidden"
-        >
-          <SlidersHorizontal className="h-4 w-4" />
-          Filter
-          {panelFilter > 0 && (
-            <span className="rounded-full bg-sky-700 px-1.5 text-[11px] font-semibold text-white">
-              {panelFilter}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {/* Stundenteil */}
-      <div className="mt-4 flex gap-1 overflow-x-auto border-b border-slate-200">
-        <TeilTab aktiv={filter.stundenteile.length === 0} onClick={() => teilWaehlen(null)} anzahl={proTeil.alle ?? 0}>
-          Alle
-        </TeilTab>
-        {STUNDENTEILE.map((t) => (
-          <TeilTab
-            key={t.wert}
-            aktiv={filter.stundenteile.includes(t.wert)}
-            onClick={() => teilWaehlen(t.wert)}
-            anzahl={proTeil[t.wert] ?? 0}
-          >
-            {t.label}
-          </TeilTab>
-        ))}
-      </div>
-
-      {/* Schwerpunkte */}
-      <div className="-mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
-        {SCHWERPUNKTE.map((s) => {
-          const aktiv = filter.schwerpunkte.includes(s.wert);
-          return (
-            <Chip
-              key={s.wert}
-              aktiv={aktiv}
-              onClick={() =>
-                setFilter((alt) => ({
-                  ...alt,
-                  schwerpunkte: aktiv
-                    ? alt.schwerpunkte.filter((x) => x !== s.wert)
-                    : [...alt.schwerpunkte, s.wert],
-                }))
-              }
-            >
-              <span className={`h-2 w-2 rounded-full ${s.farbe} ${aktiv ? "ring-2 ring-white/70" : ""}`} />
-              {s.label}
-            </Chip>
-          );
-        })}
-      </div>
-
-      <div className="mt-6 flex gap-8">
-        <aside className="hidden w-60 shrink-0 lg:block">
-          <div className="sticky top-20">
-            <FilterPanel />
+      <div className="mb-6 flex items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-black tracking-tight text-tinte sm:text-4xl">Meine Übungen</h1>
+          <p className="mt-1 font-semibold text-tinte-weich">
+            {anzahl === 0 ? "Deine Sammlung ist noch leer." : `${anzahl} ${anzahl === 1 ? "Übung" : "Übungen"} in deiner Sammlung`}
+          </p>
+        </div>
+        {anzahl > 0 && (
+          <div className="hidden sm:block">
+            <KnopfLink href="/uebung/bearbeiten" art="akzent">
+              <Plus className="h-5 w-5" strokeWidth={3} />
+              Neue Übung
+            </KnopfLink>
           </div>
-        </aside>
+        )}
+      </div>
 
-        <section className="min-w-0 flex-1">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <p className="text-sm text-slate-500 tabular">
-              <span className="font-semibold text-slate-900">{treffer.length}</span>{" "}
-              {treffer.length === 1 ? "Übung" : "Übungen"}
-            </p>
-            <div className="flex items-center gap-2">
-              <select
-                value={filter.sortierung}
-                onChange={(e) =>
-                  setFilter((alt) => ({ ...alt, sortierung: e.target.value as Sortierung }))
-                }
-                className="h-8 rounded-md border border-slate-200 bg-white px-2 text-sm text-slate-700 sm:hidden"
-                aria-label="Sortierung"
-              >
-                {SORTIERUNGEN.map((s) => (
-                  <option key={s.wert} value={s.wert}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-              {irgendeinFilter && (
+      {anzahl === 0 ? (
+        <div className="flex flex-col items-center rounded-3xl border-2 border-dashed border-linie-stark bg-white px-6 py-12 text-center">
+          <LeerBild className="w-64 max-w-full" />
+          <h2 className="mt-4 text-2xl font-black text-tinte">Leg deine erste Übung an</h2>
+          <p className="mt-2 max-w-md text-tinte-weich">
+            Name, kurze Erklärung, Kategorie, Dauer und Material – fertig. Danach packst du sie mit einem Tipp in dein
+            nächstes Training.
+          </p>
+          <KnopfLink href="/uebung/bearbeiten" art="akzent" groesse="gross" className="mt-6">
+            <Plus className="h-5 w-5" strokeWidth={3} />
+            Erste Übung anlegen
+          </KnopfLink>
+        </div>
+      ) : (
+        <>
+          <div className="flex gap-2">
+            <label className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-tinte-leise" />
+              <input
+                type="search"
+                value={filter.suche}
+                onChange={(e) => setze("suche", e.target.value)}
+                placeholder="Übung, Material oder Stichwort suchen"
+                className="h-12 w-full rounded-2xl border-2 border-linie bg-white pl-11 pr-3 font-semibold text-tinte placeholder:font-normal placeholder:text-tinte-leise focus:border-primaer focus:outline-none"
+              />
+            </label>
+            <div className="flex rounded-2xl border-2 border-linie bg-white p-1" role="group" aria-label="Ansicht">
+              {(
+                [
+                  ["karten", LayoutGrid, "Karten"],
+                  ["tabelle", Rows3, "Tabelle"],
+                ] as const
+              ).map(([wert, Icon, label]) => (
                 <button
+                  key={wert}
                   type="button"
-                  onClick={() => setFilter({ ...LEERER_FILTER, sortierung: filter.sortierung })}
-                  className="inline-flex items-center gap-1 text-sm font-medium text-sky-700 hover:text-sky-900"
+                  onClick={() => setAnsicht(wert)}
+                  aria-pressed={ansicht === wert}
+                  title={label}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 text-sm font-extrabold ${
+                    ansicht === wert ? "bg-tinte text-white" : "text-tinte-leise hover:text-tinte"
+                  }`}
                 >
-                  <X className="h-3.5 w-3.5" />
-                  Zurücksetzen
+                  <Icon className="h-4.5 w-4.5" strokeWidth={2.4} />
+                  <span className="hidden md:inline">{label}</span>
                 </button>
-              )}
-            </div>
-          </div>
-
-          {treffer.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-              <p className="font-medium text-slate-900">Keine Übung passt zu diesen Filtern.</p>
-              <p className="mt-1 text-sm text-slate-500">
-                Filter lockern oder bei „Vorhandenes Material“ prüfen, ob zu viel abgewählt ist.
-              </p>
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
-              {treffer.map((u) => (
-                <UebungKarte key={u.id} u={u} />
               ))}
             </div>
-          )}
-        </section>
-      </div>
-
-      {panelOffen && (
-        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Filter">
-          <button
-            type="button"
-            className="absolute inset-0 bg-slate-900/30"
-            onClick={() => setPanelOffen(false)}
-            aria-label="Filter schließen"
-          />
-          <div className="absolute inset-y-0 right-0 flex w-[88%] max-w-sm flex-col bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-              <span className="font-semibold text-slate-900">Filter</span>
-              <button
-                type="button"
-                onClick={() => setPanelOffen(false)}
-                className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100"
-                aria-label="Schließen"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto px-4 py-5">
-              <FilterPanel />
-            </div>
-            <div className="border-t border-slate-200 p-4">
-              <button
-                type="button"
-                onClick={() => setPanelOffen(false)}
-                className="h-11 w-full rounded-lg bg-sky-700 text-sm font-semibold text-white hover:bg-sky-800"
-              >
-                {treffer.length} {treffer.length === 1 ? "Übung" : "Übungen"} anzeigen
-              </button>
-            </div>
           </div>
-        </div>
+
+          {genutzteKategorien.length > 0 && (
+            <div className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+              {genutzteKategorien.map((k) => {
+                const aktiv = filter.kategorien.includes(k.id);
+                return (
+                  <Pille
+                    key={k.id}
+                    aktiv={aktiv}
+                    farbe={farbe(k.farbe)}
+                    onClick={() =>
+                      setze("kategorien", aktiv ? filter.kategorien.filter((x) => x !== k.id) : [...filter.kategorien, k.id])
+                    }
+                  >
+                    <KategorieIcon icon={k.icon} className="h-4 w-4" />
+                    {k.name}
+                  </Pille>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Auswahl
+              label="Ort"
+              wert={filter.ort ?? ""}
+              optionen={ORTE.filter((o) => o.wert !== "beides")}
+              onChange={(v) => setze("ort", (v || null) as UebungFilter["ort"])}
+            />
+            <Auswahl
+              label="Stundenteil"
+              wert={filter.stundenteil ?? ""}
+              optionen={STUNDENTEILE}
+              onChange={(v) => setze("stundenteil", (v || null) as UebungFilter["stundenteil"])}
+            />
+            <Auswahl
+              label="Alter"
+              wert={filter.alter[0] ?? ""}
+              optionen={ALTERSKLASSEN}
+              onChange={(v) => setze("alter", v ? [v as UebungFilter["alter"][number]] : [])}
+            />
+            <select
+              value={filter.sortierung}
+              onChange={(e) => setze("sortierung", e.target.value as UebungFilter["sortierung"])}
+              aria-label="Sortierung"
+              className="h-9 rounded-full border-2 border-linie bg-white px-3 text-sm font-bold text-tinte-weich focus:border-primaer focus:outline-none"
+            >
+              {SORTIERUNGEN.map((s) => (
+                <option key={s.wert} value={s.wert}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+            {filterAktiv(filter) && (
+              <button
+                type="button"
+                onClick={() => setFilter({ ...LEERER_FILTER, sortierung: filter.sortierung })}
+                className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-sm font-extrabold text-primaer hover:bg-primaer-hell"
+              >
+                <X className="h-4 w-4" strokeWidth={3} />
+                Filter löschen
+              </button>
+            )}
+          </div>
+
+          <div className="mt-6">
+            {treffer.length === 0 ? (
+              <div className="rounded-3xl border-2 border-dashed border-linie-stark bg-white px-6 py-12 text-center">
+                <p className="text-lg font-black text-tinte">Nichts gefunden</p>
+                <p className="mt-1 text-tinte-weich">Probier ein anderes Stichwort oder lösche die Filter.</p>
+              </div>
+            ) : ansicht === "tabelle" ? (
+              <UebungTabelle uebungen={treffer} zumTraining={setDialogFuer} />
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {treffer.map((u) => (
+                  <UebungKarte key={u.id} u={u} zumTraining={() => setDialogFuer(u)} />
+                ))}
+              </div>
+            )}
+          </div>
+
+          <KnopfLink
+            href="/uebung/bearbeiten"
+            art="akzent"
+            className="print-verbergen fixed bottom-24 right-4 z-20 h-14 w-14 rounded-full !px-0 sm:hidden"
+          >
+            <Plus className="h-7 w-7" strokeWidth={3} />
+            <span className="sr-only">Neue Übung</span>
+          </KnopfLink>
+        </>
       )}
+
+      {dialogFuer && <ZumTrainingDialog u={dialogFuer} schliessen={() => setDialogFuer(null)} />}
     </div>
   );
 }
 
-function TeilTab({
-  aktiv,
-  onClick,
-  anzahl,
-  children,
+function Auswahl({
+  label,
+  wert,
+  optionen,
+  onChange,
 }: {
-  aktiv: boolean;
-  onClick: () => void;
-  anzahl: number;
-  children: React.ReactNode;
+  label: string;
+  wert: string;
+  optionen: { wert: string; label: string }[];
+  onChange: (v: string) => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
-        aktiv
-          ? "border-sky-700 text-slate-900"
-          : "border-transparent text-slate-500 hover:text-slate-800"
+    <select
+      value={wert}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label={label}
+      className={`h-9 rounded-full border-2 px-3 text-sm font-bold focus:outline-none ${
+        wert ? "border-tinte bg-tinte text-white" : "border-linie bg-white text-tinte-weich"
       }`}
     >
-      {children}
-      <span className={`text-xs tabular ${aktiv ? "text-sky-700" : "text-slate-400"}`}>{anzahl}</span>
-    </button>
+      <option value="">{label}: alle</option>
+      {optionen.map((o) => (
+        <option key={o.wert} value={o.wert}>
+          {o.label}
+        </option>
+      ))}
+    </select>
   );
 }

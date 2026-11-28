@@ -1,14 +1,14 @@
 {
-  "name": "Nachwuchscoach – Übungen Kinderleichtathletik",
+  "name": "Nachwuchscoach – Übungen & Trainings",
   "short_name": "Nachwuchscoach",
-  "description": "Übungssammlung für Leichtathletiktrainer im Kinder- und Jugendbereich: suchen, filtern, das nächste Training zusammenstellen.",
+  "description": "Eigene Übungen für das Kindertraining anlegen und das nächste Training mit Packliste planen.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f8fafc",
-  "theme_color": "#ffffff",
+  "background_color": "#fbf6ee",
+  "theme_color": "#fbf6ee",
   "lang": "de",
   "icons": [
     {

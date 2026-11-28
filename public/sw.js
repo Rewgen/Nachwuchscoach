@@ -3,7 +3,7 @@
 // - Next.js-Assets (gehashte Dateien): Cache zuerst
 // Favoriten und Merkliste liegen im localStorage und brauchen keinen Cache.
 
-const VERSION = "v3";
+const VERSION = "v4";
 const CACHE_SEITEN = `nachwuchscoach-seiten-${VERSION}`;
 const CACHE_STATISCH = `nachwuchscoach-statisch-${VERSION}`;
 const ALLE_CACHES = [CACHE_SEITEN, CACHE_STATISCH];

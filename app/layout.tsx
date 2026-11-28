@@ -1,20 +1,19 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Nunito } from "next/font/google";
 import "./globals.css";
 import { SpeicherProvider } from "@/lib/speicher";
 import Kopfzeile from "@/components/Kopfzeile";
 import ServiceWorkerRegistrierung from "@/components/ServiceWorkerRegistrierung";
 
-const inter = Inter({
+const nunito = Nunito({
   subsets: ["latin"],
-  variable: "--font-inter",
+  variable: "--font-nunito",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "Nachwuchscoach – Übungen für die Kinderleichtathletik",
-  description:
-    "Übungssammlung für Leichtathletiktrainer im Kinder- und Jugendbereich: suchen, filtern, das nächste Training zusammenstellen.",
+  title: "Nachwuchscoach – Übungen & Trainings",
+  description: "Eigene Übungen für das Kindertraining anlegen und das nächste Training mit Packliste planen.",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
@@ -23,26 +22,22 @@ export const metadata: Metadata = {
     ],
     apple: "/apple-touch-icon.png",
   },
-  appleWebApp: {
-    capable: true,
-    title: "Nachwuchscoach",
-    statusBarStyle: "default",
-  },
+  appleWebApp: { capable: true, title: "Nachwuchscoach", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#ffffff",
+  themeColor: "#fbf6ee",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="de" className={inter.variable}>
+    <html lang="de" className={nunito.variable}>
       <body className="min-h-screen antialiased">
         <SpeicherProvider>
           <Kopfzeile />
-          <main className="mx-auto w-full max-w-7xl px-4 pb-24 pt-6 sm:px-6 lg:px-8">{children}</main>
+          <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-5 sm:px-6 sm:pt-8">{children}</main>
         </SpeicherProvider>
         <ServiceWorkerRegistrierung />
       </body>

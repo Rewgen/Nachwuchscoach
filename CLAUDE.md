@@ -1,64 +1,69 @@
 # Nachwuchscoach – Hinweise für Claude
 
-Übungssammlung für einen Leichtathletik-Kindertrainer. Ziel: jede Woche schnell
-passende Übungen fürs nächste Training finden (Suche, Filter, Sortierung) und
-als Merkliste zusammenstellen. Sprache der UI und des Codes (Bezeichner,
+Persönliche Trainings-App eines Leichtathletik-Kindertrainers – aufgebaut wie
+eine Fitness-Plan-App: Er legt seine Übungen selbst an (Sammlung startet
+LEER, keine vorgefertigten Übungen), plant damit Trainings mit Datum und sieht
+pro Training die Packliste. Sprache der UI und des Codes (Bezeichner,
 Kommentare): **Deutsch**.
 
 ## Architektur
 
-- Next.js App Router, reiner Static-Build ohne Server-Routen, **kein Login,
-  kein Backend**. Drei Seiten: `/` (Katalog), `/uebung?id=…` (Detail),
-  `/training` (Merkliste fürs nächste Training, `?liste=a,b,c` importiert eine
-  geteilte Liste). Seiten mit `useSearchParams` brauchen `<Suspense>`.
-  **Aus page.tsx nur den Default-Export** – Hilfskomponenten nach
-  `components/`, Hilfslogik nach `lib/`.
-- Übungen sind fest im Code: `lib/uebungen/*.ts` (nach Bereichen aufgeteilt,
-  zusammengeführt in `lib/uebungen/index.ts`). Typen in `lib/types.ts`.
-  Neue Übung = Objekt mit `ue({...})` in die passende Datei; IDs müssen
-  eindeutig bleiben (geteilte Links und Merklisten referenzieren sie).
-- Jede Übung hat eine Aufbau-Skizze als Datenliste (`skizze`), Raster
-  320 × 200, Bausteine in `lib/uebungen/helfer.ts`, Darstellung in
-  `components/Skizze.tsx` (Legende: `components/SkizzenLegende.tsx`).
-- Filter, Sortierung, Labels, Ähnlichkeit und Materialliste: `lib/katalog.ts`.
-- Zustand: `lib/speicher.tsx` (Context). Favoriten, Merkliste, Trainingsdatum
-  und „fehlendes Material“ im localStorage (`nwc-*`); der Filter lebt nur im
-  Speicher und überdauert so den Wechsel Katalog ↔ Detail.
-- Design: hell, flach, professionell. Inter, lucide-react (KEINE Emojis in der
-  App-UI). Bausteine in `components/ui.tsx`. Akzentfarbe sky-700, Radien klein
-  (`rounded-md/lg`). Der Nutzer mag KEINE verspielten, überall abgerundeten
-  „KI-Kinder-App“-Optiken. Auf dem Handy untere Tab-Leiste (`Kopfzeile.tsx`).
-- Druck: `.print-verbergen` / `.print-flaeche` (Trainingsseite druckt mit Ablauf).
-- In JS-Strings keine deutschen Anführungszeichen mit ASCII-`"` schließen
-  (beendet den String) – `„…“` verwenden oder Template-Literale.
+- Next.js App Router, statischer Export der Seiten + EINE Netlify-Funktion
+  (`netlify/functions/sync.ts`, Pfad `/api/sync`). Kein Login.
+- Seiten: `/` (Meine Übungen: Karten/Tabelle, Suche, Filter),
+  `/uebung?id=…` (Detail), `/uebung/bearbeiten` (`?id=` bearbeiten,
+  `?kopie=` duplizieren, ohne Parameter neu), `/trainings` (Liste),
+  `/training?id=…` (Training mit Abhaken, Packliste, Notiz, Druck),
+  `/einstellungen` (Sync, Kategorien, Backup). Seiten mit `useSearchParams`
+  brauchen `<Suspense>`. **Aus page.tsx nur den Default-Export** –
+  Hilfskomponenten nach `components/`, Logik nach `lib/`.
+- Datenmodell `lib/types.ts`: `Kategorie`, `Uebung` (Equipment mit Anzahl),
+  `Training` (Einträge + abgehaktes Material), `Daten.geloescht`
+  (Tombstones). JEDE Änderung setzt `geaendert = Date.now()`.
+- Zustand `lib/speicher.tsx`: alles im localStorage (`nwc2-daten`), alle
+  Schreibaktionen laufen über `aendern()`, das den Sync anstößt.
+  Start-Kategorien (`START_KATEGORIEN` in `lib/gestaltung.ts`, feste IDs,
+  `geaendert: 0`) werden beim Laden eingemischt.
+- **Sync per Code** (Nutzerwunsch, ausdrücklich OHNE Supabase): Code
+  `XXXX-XXXX-XXXX` (`lib/sync.ts`), Speicherung in Netlify Blobs (Store
+  `nachwuchscoach-sync`, Schlüssel = Code). Client schickt automatisch
+  (1,2 s nach Änderung, beim Öffnen/Fokus/online, alle 60 s) den ganzen
+  Stand per POST; Server mischt (`mische`: pro Eintrag gewinnt neueres
+  `geaendert`, Tombstones schlagen ältere Stände) und liefert das Ergebnis.
+  Logik testbar in `lib/sync-server.ts`. In `next dev` gibt es `/api/sync`
+  nicht → Status „nur in der Live-Version“.
+- Packliste (`lib/training.ts`): pro Material (Name normalisiert) die
+  HÖCHSTE Anzahl einer einzelnen Übung, nicht die Summe.
 
-## Fachliche Regeln
+## Design
 
-- Filter „Vorhandenes Material“: abgewählt = fehlt; Übung erscheint nur, wenn
-  ihr gesamtes `material` vorhanden ist. Leeres `material` = „ohne Material“.
-- Altersklassen-Filter (U8/U10/U12/U14+) zeigt Übungen, deren Altersspanne
-  die Klasse überschneidet.
-- Merkliste wird auf der Trainingsseite nach Stundenteil gruppiert;
-  Verschieben tauscht nur innerhalb desselben Stundenteils.
+- „Freundlich-sportlich“ (vom Nutzer gewählt, ersetzt die frühere strenge
+  Linie): kindgerecht, aber nicht albern. Schrift Nunito, warmer
+  Papier-Hintergrund, Farb-Tokens in `app/globals.css` (`papier`, `tinte`,
+  `primaer` Blau, `akzent` Orange). Jede Kategorie hat Farbe + lucide-Icon
+  (`lib/gestaltung.ts` FARBEN, `components/KategorieIcon.tsx` ICONS).
+- Knöpfe mit „Drück-Kante“ (`.knopf-kante`, `components/ui.tsx`), große
+  Radien (`rounded-2xl/3xl`), 2px-Rahmen, KEINE Emojis, keine Maskottchen.
+- Handy zuerst: untere Tab-Leiste, schwebender +-Knopf, Bottom-Sheets.
+- In JS-Strings keine deutschen Anführungszeichen mit ASCII-`"` schließen –
+  `„…“` oder Template-Literale.
 
 ## Betrieb
 
 - Live-Site: https://nachwuchscoach.netlify.app (Deploy bei Push auf `main`).
 - **Workflow (Wunsch des Nutzers):** Fertige Änderungen nach Build-Check
   immer sofort auf `main` pushen – keine Feature-Branches/PRs abwarten.
-- `npm run build` NIE bei laufendem `next dev` ausführen (zerschießt dessen
-  `.next`-Cache → 500er; Dev-Server danach neu starten).
-- `public/sw.js` (nur Produktion): Navigationen Netz-zuerst mit Cache-Fallback,
-  `/_next/static/` Cache-zuerst. Bei SW-Änderungen VERSION hochzählen.
-- PWA: `public/manifest.webmanifest` + Icons (`node scripts/icons.mjs`,
-  braucht `npm i --no-save sharp`).
-- Die frühere Vollversion (Supabase-Login, Sportabzeichen, Stoppuhr,
-  Hallenplaner, Teilnehmer, Checklisten) wurde am 22.11.2026 bewusst
-  entfernt; sie liegt in der Git-Historie (Commit `5077782`). Das
-  Supabase-Projekt wgkockemwbnfvuylhxkl wird von der App nicht mehr genutzt.
+  Vorher Fragen stellen, wenn Anforderungen unklar sind.
+- `npm run build` NIE bei laufendem `next dev` ausführen.
+- `public/sw.js` (nur Produktion): Navigationen Netz-zuerst, `/_next/static/`
+  Cache-zuerst, POSTs (Sync) werden nicht angefasst. Bei Änderungen VERSION
+  hochzählen.
+- Frühere Versionen liegen in der Git-Historie: Vollversion mit Supabase,
+  Sportabzeichen usw. (`5077782`), Übungskatalog mit 73 festen Übungen
+  (`ec0ec71`).
 
 ## Roadmap (nicht ungefragt bauen)
 
-1. Eigene Übungen anlegen/bearbeiten, Fotos/Videos zu Übungen.
-2. Community-Übungen mit Prüfung/Bewertung, KI-Planung (Konzept-Datei:
+1. Fotos/Videos zu Übungen.
+2. Community-Übungen, KI-Planung (Konzept:
    `C:\Users\nils_\Desktop\Eingangskorb\leichtathletik-app-konzept.md`).

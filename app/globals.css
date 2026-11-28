@@ -1,8 +1,21 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
-    "Segoe UI", sans-serif;
+  --font-sans: var(--font-nunito), ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-papier: #fbf6ee;
+  --color-flaeche: #ffffff;
+  --color-linie: #ece3d6;
+  --color-linie-stark: #ddd1bf;
+  --color-tinte: #1d2433;
+  --color-tinte-weich: #5b6474;
+  --color-tinte-leise: #8a92a0;
+
+  --color-primaer: #2f6feb;
+  --color-primaer-dunkel: #1f55c4;
+  --color-primaer-hell: #e3ecff;
+  --color-akzent: #ff7a2f;
+  --color-akzent-dunkel: #d95e17;
 }
 
 html {
@@ -10,18 +23,34 @@ html {
 }
 
 body {
-  background: #f8fafc; /* slate-50 */
-  color: #0f172a; /* slate-900 */
+  background: var(--color-papier);
+  color: var(--color-tinte);
   font-family: var(--font-sans);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
-/* Zahlen in Tabellen/Zeiten gleichbreit */
 .tabular {
   font-variant-numeric: tabular-nums;
 }
 
-/* Druck: nur den markierten Bereich drucken */
+/* Griffige Knöpfe: farbige Unterkante, die beim Drücken verschwindet. */
+.knopf-kante {
+  box-shadow: 0 3px 0 0 var(--kante, rgba(29, 36, 51, 0.18));
+  transition: transform 80ms ease, box-shadow 80ms ease, background-color 120ms ease;
+}
+.knopf-kante:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 0 var(--kante, rgba(29, 36, 51, 0.18));
+}
+
+/* Dezente Laufbahn-Streifen als Hintergrundmuster für Kopfbereiche. */
+.bahnen {
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent 0 22px,
+    rgba(255, 255, 255, 0.18) 22px 24px
+  );
+}
+
 @media print {
   body {
     background: #fff;
@@ -36,9 +65,5 @@ body {
   }
   main {
     padding: 0 !important;
-  }
-  a {
-    text-decoration: none;
-    color: inherit;
   }
 }

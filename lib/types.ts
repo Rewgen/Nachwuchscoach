@@ -1,75 +1,63 @@
-// Datenmodell der Übungssammlung. Die Übungen sind fest im Code hinterlegt
-// (lib/uebungen), Favoriten und Merkliste liegen im localStorage (lib/speicher.tsx).
-
-export type Stundenteil = "aufwaermen" | "hauptteil" | "abschluss";
-
-export type Schwerpunkt =
-  | "sprint"
-  | "huerden"
-  | "sprung"
-  | "wurf"
-  | "ausdauer"
-  | "koordination"
-  | "kraeftigung";
-
-export type Form = "spiel" | "staffel" | "parcours" | "technik" | "wettkampf";
+// Datenmodell. Alle Einträge tragen `geaendert` (ms seit 1970) – der Sync
+// entscheidet damit pro Eintrag, welche Version gewinnt (lib/sync.ts).
 
 export type Ort = "drinnen" | "draussen" | "beides";
+export type Stundenteil = "aufwaermen" | "hauptteil" | "abschluss";
+export type Altersklasse = "u8" | "u10" | "u12" | "u14";
 
-/** 1 = ruhig, 2 = mittel, 3 = intensiv */
-export type Intensitaet = 1 | 2 | 3;
+export interface Kategorie {
+  id: string;
+  name: string;
+  /** Schlüssel aus FARBEN (lib/gestaltung.ts) */
+  farbe: string;
+  /** Schlüssel aus ICONS (components/KategorieIcon.tsx) */
+  icon: string;
+  geaendert: number;
+}
 
-export type Punkt = [number, number];
-
-/** Bausteine der Aufbau-Skizze; Koordinaten im Raster 320 × 200. */
-export type SkizzenElement =
-  | { t: "kind"; p: Punkt; team?: 0 | 1 | 2 | 3 }
-  | { t: "trainer"; p: Punkt }
-  | { t: "huetchen"; p: Punkt; farbe?: 0 | 1 | 2 | 3 }
-  | { t: "weg"; pfad: Punkt[]; art?: "lauf" | "sprint" | "locker" | "sprung" | "wurf" }
-  | { t: "linie"; a: Punkt; b: Punkt; art?: "start" | "markierung" }
-  | { t: "reifen"; p: Punkt }
-  | { t: "ball"; p: Punkt; gross?: boolean }
-  | { t: "huerde"; p: Punkt }
-  | {
-      t: "flaeche";
-      p: Punkt;
-      w: number;
-      h: number;
-      art: "matte" | "sand" | "zone" | "kasten" | "weichboden";
-      text?: string;
-    }
-  | { t: "bank"; a: Punkt; b: Punkt }
-  | { t: "leiter"; a: Punkt; b: Punkt }
-  | { t: "seil"; pfad: Punkt[] }
-  | { t: "text"; p: Punkt; s: string };
+export interface Equipment {
+  name: string;
+  /** null = Anzahl egal */
+  anzahl: number | null;
+}
 
 export interface Uebung {
   id: string;
-  titel: string;
-  /** Ein Satz für die Karte. */
+  name: string;
   kurz: string;
-  stundenteil: Stundenteil;
-  schwerpunkte: Schwerpunkt[];
-  form: Form;
-  ort: Ort;
-  alterVon: number;
-  alterBis: number;
-  gruppeMin: number;
-  /** Ungefähre Dauer in Minuten. */
-  dauer: number;
-  intensitaet: Intensitaet;
-  /** Benötigtes Material (leer = ohne Material machbar). */
-  material: string[];
-  ziel: string;
-  aufbau: string;
-  ablauf: string[];
-  tipps: string[];
-  variationen: string[];
-  skizze: SkizzenElement[];
+  ablauf: string;
+  kategorien: string[];
+  dauer: number | null;
+  ort: Ort | null;
+  stundenteil: Stundenteil | null;
+  alter: Altersklasse[];
+  equipment: Equipment[];
+  erstellt: number;
+  geaendert: number;
 }
 
-export interface MerkEintrag {
-  id: string;
+export interface TrainingEintrag {
+  uebungId: string;
   erledigt: boolean;
+}
+
+export interface Training {
+  id: string;
+  /** YYYY-MM-DD */
+  datum: string;
+  titel: string;
+  notiz: string;
+  eintraege: TrainingEintrag[];
+  /** Normalisierte Materialnamen, die schon eingepackt sind. */
+  gepackt: string[];
+  erstellt: number;
+  geaendert: number;
+}
+
+export interface Daten {
+  kategorien: Kategorie[];
+  uebungen: Uebung[];
+  trainings: Training[];
+  /** Gelöschte IDs mit Zeitpunkt – damit Löschungen auf allen Geräten ankommen. */
+  geloescht: Record<string, number>;
 }
