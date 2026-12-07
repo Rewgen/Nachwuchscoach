@@ -13,12 +13,12 @@ Kommentare): **Deutsch**.
 - Seiten: `/` (Meine Übungen: Karten/Tabelle, Suche, Filter),
   `/uebung?id=…` (Detail), `/uebung/bearbeiten` (`?id=` bearbeiten,
   `?kopie=` duplizieren, ohne Parameter neu), `/trainings` (Liste),
-  `/training?id=…` (Training mit Abhaken, Packliste, Notiz, Druck),
-  `/einstellungen` (Sync, Kategorien, Backup). Seiten mit `useSearchParams`
+  `/training?id=…` (Training aus Bausteinen mit Abhaken, Packliste, Notiz, Druck),
+  `/einstellungen` (Sync, Vorlagen, Kategorien, Backup; Vorlagen-Editor unter `/einstellungen/vorlage`). Seiten mit `useSearchParams`
   brauchen `<Suspense>`. **Aus page.tsx nur den Default-Export** –
   Hilfskomponenten nach `components/`, Logik nach `lib/`.
 - Datenmodell `lib/types.ts`: `Kategorie`, `Uebung` (Equipment mit Anzahl),
-  `Training` (Einträge + abgehaktes Material), `Daten.geloescht`
+  `Training` (Bausteine mit Einträgen + abgehaktes Material), `Vorlage`, `Daten.geloescht`
   (Tombstones). JEDE Änderung setzt `geaendert = Date.now()`.
 - Zustand `lib/speicher.tsx`: alles im localStorage (`nwc2-daten`), alle
   Schreibaktionen laufen über `aendern()`, das den Sync anstößt.
@@ -34,6 +34,22 @@ Kommentare): **Deutsch**.
   nicht → Status „nur in der Live-Version“.
 - Packliste (`lib/training.ts`): pro Material (Name normalisiert) die
   HÖCHSTE Anzahl einer einzelnen Übung, nicht die Summe.
+- **Baukasten** (`lib/vorlagen.ts`): Ein Training besteht aus `bausteine`
+  (Titel, Richtzeit in min, Leitfaden-Hinweis, Stundenteil, passende
+  Kategorien, optional Schwerpunkt). Neue Trainings entstehen aus einer
+  `Vorlage` (Bausteine mit Anteil in % der gewählten Dauer). Start-Vorlagen
+  `START_VORLAGEN` (Standard 4 Bausteine, Klassisch 3 Teile, Stationstraining,
+  Wettkampf-Vorbereitung; feste IDs, `geaendert: 0`), eigene Vorlagen in den
+  Einstellungen (`/einstellungen/vorlage?id=`) oder per „Als Vorlage“ aus einem
+  Training (optional mit Übungen). Hilfen: Zeit-Ampel (grün 80–115 %),
+  Leitfaden-Tipps (abschaltbar, `nwc2-tipps`), Übungsvorschläge per `passung`
+  (Stundenteil +2 / falscher Stundenteil −2, Schwerpunkt +3, Kategorie +1),
+  Schwerpunkt-Rotation über Laufen/Springen/Werfen (`schwerpunktVorschlag`:
+  am längsten nicht dran). „+ Hauptteil“ halbiert die Zeit des letzten
+  Hauptteils. Alte Trainings mit flachem `eintraege` werden per
+  `datenNormalisieren` in einen Baustein „Übungen“ umgewandelt.
+  Leitfaden-Basis: DLV-Rahmentrainingsplan (Einstimmung → Hauptteil →
+  Ausklang), 4-Pfeiler-Modell, DLV-Kinderwettkampfformen.
 
 ## Design
 

@@ -2,42 +2,41 @@
 
 import { useState } from "react";
 import { Check, Plus, X } from "lucide-react";
-import { datumKurz, heuteIso, neueId } from "@/lib/gestaltung";
+import { datumKurz, heuteIso } from "@/lib/gestaltung";
 import { useSpeicher } from "@/lib/speicher";
-import type { Uebung } from "@/lib/types";
-import { eingabeKlasse, Knopf } from "./ui";
+import type { Training, Uebung } from "@/lib/types";
+import { alleEintraege, passenderBaustein } from "@/lib/vorlagen";
+import NeuesTrainingDialog from "./NeuesTrainingDialog";
 
-/** Wählt ein anstehendes Training (oder legt eins an) und fügt die Übung hinzu. */
+/** Wählt ein anstehendes Training (oder legt eins an) und fügt die Übung in den passenden Baustein ein. */
 export default function ZumTrainingDialog({ u, schliessen }: { u: Uebung; schliessen: () => void }) {
-  const { daten, zumTraining, trainingSpeichern } = useSpeicher();
-  const [datum, setDatum] = useState(heuteIso(1));
-  const [fertig, setFertig] = useState<string | null>(null);
+  const { daten, zumTraining } = useSpeicher();
+  const [fertig, setFertig] = useState<{ training: string; baustein: string | null } | null>(null);
+  const [neu, setNeu] = useState(false);
 
   const anstehend = daten.trainings
     .filter((t) => t.datum >= heuteIso())
     .sort((a, b) => a.datum.localeCompare(b.datum));
 
-  function hinzufuegen(trainingId: string, titel: string) {
-    zumTraining(trainingId, u.id);
-    setFertig(titel);
-    setTimeout(schliessen, 900);
+  function hinzufuegen(t: Training) {
+    const d = datumKurz(t.datum);
+    const baustein = zumTraining(t.id, u.id);
+    setFertig({ training: t.titel || `${d.wochentag} ${d.tag}. ${d.monat}`, baustein });
+    setTimeout(schliessen, 1100);
   }
 
-  function neuesTraining() {
-    const jetzt = Date.now();
-    const id = neueId("t");
-    trainingSpeichern({
-      id,
-      datum,
-      titel: "",
-      notiz: "",
-      eintraege: [{ uebungId: u.id, erledigt: false }],
-      gepackt: [],
-      erstellt: jetzt,
-      geaendert: jetzt,
-    });
-    setFertig("neues Training");
-    setTimeout(schliessen, 900);
+  if (neu) {
+    return (
+      <NeuesTrainingDialog
+        titel="Neues Training für diese Übung"
+        schliessen={() => setNeu(false)}
+        angelegt={(t) => {
+          setNeu(false);
+          // Training liegt erst nach dem nächsten Render im Speicher.
+          setTimeout(() => hinzufuegen(t), 0);
+        }}
+      />
+    );
   }
 
   return (
@@ -59,7 +58,8 @@ export default function ZumTrainingDialog({ u, schliessen }: { u: Uebung; schlie
             <span className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-white">
               <Check className="h-8 w-8" strokeWidth={3} />
             </span>
-            <p className="font-extrabold text-tinte">Hinzugefügt zu {fertig}</p>
+            <p className="font-extrabold text-tinte">Hinzugefügt zu {fertig.training}</p>
+            {fertig.baustein && <p className="text-sm text-tinte-weich">Baustein „{fertig.baustein}“</p>}
           </div>
         ) : (
           <>
@@ -67,13 +67,14 @@ export default function ZumTrainingDialog({ u, schliessen }: { u: Uebung; schlie
               <ul className="mb-4 space-y-2">
                 {anstehend.map((t) => {
                   const d = datumKurz(t.datum);
-                  const drin = t.eintraege.some((e) => e.uebungId === u.id);
+                  const drin = alleEintraege(t).some((e) => e.uebungId === u.id);
+                  const ziel = passenderBaustein(t, u);
                   return (
                     <li key={t.id}>
                       <button
                         type="button"
                         disabled={drin}
-                        onClick={() => hinzufuegen(t.id, t.titel || `${d.wochentag} ${d.tag}. ${d.monat}`)}
+                        onClick={() => hinzufuegen(t)}
                         className="flex w-full items-center gap-3 rounded-2xl border-2 border-linie p-2.5 text-left hover:border-primaer disabled:opacity-60"
                       >
                         <span className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-primaer-hell text-primaer">
@@ -82,8 +83,8 @@ export default function ZumTrainingDialog({ u, schliessen }: { u: Uebung; schlie
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-extrabold text-tinte">{t.titel || "Training"}</span>
-                          <span className="text-xs text-tinte-leise">
-                            {d.tag}. {d.monat} · {t.eintraege.length} Übungen
+                          <span className="block truncate text-xs text-tinte-leise">
+                            {ziel ? `→ ${ziel.titel}` : `${d.tag}. ${d.monat}`}
                           </span>
                         </span>
                         {drin ? (
@@ -97,21 +98,14 @@ export default function ZumTrainingDialog({ u, schliessen }: { u: Uebung; schlie
                 })}
               </ul>
             )}
-            <div className="rounded-2xl bg-papier p-3.5">
-              <p className="mb-2 text-sm font-extrabold text-tinte">Neues Training anlegen</p>
-              <div className="flex gap-2">
-                <input
-                  type="date"
-                  value={datum}
-                  onChange={(e) => setDatum(e.target.value)}
-                  className={`${eingabeKlasse} py-2`}
-                  aria-label="Datum"
-                />
-                <Knopf onClick={neuesTraining} disabled={!datum} className="shrink-0">
-                  Anlegen
-                </Knopf>
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={() => setNeu(true)}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-linie-stark py-3 font-extrabold text-tinte-weich hover:border-primaer hover:text-primaer"
+            >
+              <Plus className="h-5 w-5" strokeWidth={3} />
+              Neues Training anlegen
+            </button>
           </>
         )}
       </div>

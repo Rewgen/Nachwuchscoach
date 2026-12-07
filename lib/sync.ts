@@ -2,7 +2,7 @@
 
 import type { Daten } from "./types";
 
-export const LEERE_DATEN: Daten = { kategorien: [], uebungen: [], trainings: [], geloescht: {} };
+export const LEERE_DATEN: Daten = { kategorien: [], uebungen: [], trainings: [], vorlagen: [], geloescht: {} };
 
 // Ohne leicht verwechselbare Zeichen (0/O, 1/I/L).
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -46,6 +46,7 @@ export function mische(a: Daten, b: Daten): Daten {
     kategorien: mischeListe(a.kategorien ?? [], b.kategorien ?? [], geloescht),
     uebungen: mischeListe(a.uebungen ?? [], b.uebungen ?? [], geloescht),
     trainings: mischeListe(a.trainings ?? [], b.trainings ?? [], geloescht),
+    vorlagen: mischeListe(a.vorlagen ?? [], b.vorlagen ?? [], geloescht),
     geloescht,
   };
 }

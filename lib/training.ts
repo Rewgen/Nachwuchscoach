@@ -11,7 +11,7 @@ export interface PackPosten {
 }
 
 export function trainingsUebungen(t: Training, uebungen: Map<string, Uebung>): (Uebung | undefined)[] {
-  return t.eintraege.map((e) => uebungen.get(e.uebungId));
+  return t.bausteine.flatMap((bs) => bs.eintraege.map((e) => uebungen.get(e.uebungId)));
 }
 
 export function packliste(t: Training, uebungen: Map<string, Uebung>): PackPosten[] {

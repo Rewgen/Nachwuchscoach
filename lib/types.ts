@@ -41,13 +41,54 @@ export interface TrainingEintrag {
   erledigt: boolean;
 }
 
+/** Baustein einer Vorlage – Richtzeit als Anteil an der Trainingsdauer. */
+export interface BausteinVorlage {
+  titel: string;
+  /** Prozent der Trainingsdauer */
+  anteil: number;
+  hinweis: string;
+  stundenteil: Stundenteil | null;
+  /** Kategorien, deren Übungen hier gut passen (für Vorschläge). */
+  kategorien: string[];
+  /** Hauptteil-artig: Schwerpunkt wählbar, mit Rotations-Vorschlag. */
+  schwerpunktWaehlbar: boolean;
+  /** Fest voreingestellter Schwerpunkt (Kategorie-ID). */
+  schwerpunkt: string | null;
+  /** Übungen, die beim Anlegen gleich übernommen werden (aus „Training als Vorlage“). */
+  uebungen: string[];
+}
+
+export interface Vorlage {
+  id: string;
+  name: string;
+  beschreibung: string;
+  bausteine: BausteinVorlage[];
+  geaendert: number;
+}
+
+export interface Baustein {
+  id: string;
+  titel: string;
+  hinweis: string;
+  /** Richtzeit in Minuten */
+  minuten: number;
+  stundenteil: Stundenteil | null;
+  kategorien: string[];
+  schwerpunktWaehlbar: boolean;
+  schwerpunkt: string | null;
+  eintraege: TrainingEintrag[];
+}
+
 export interface Training {
   id: string;
   /** YYYY-MM-DD */
   datum: string;
   titel: string;
   notiz: string;
-  eintraege: TrainingEintrag[];
+  /** Geplante Gesamtdauer in Minuten */
+  dauer: number;
+  vorlageId: string | null;
+  bausteine: Baustein[];
   /** Normalisierte Materialnamen, die schon eingepackt sind. */
   gepackt: string[];
   erstellt: number;
@@ -58,6 +99,7 @@ export interface Daten {
   kategorien: Kategorie[];
   uebungen: Uebung[];
   trainings: Training[];
+  vorlagen: Vorlage[];
   /** Gelöschte IDs mit Zeitpunkt – damit Löschungen auf allen Geräten ankommen. */
   geloescht: Record<string, number>;
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Check, Cloud, Copy, Download, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
+import Link from "next/link";
+import { Check, ChevronRight, Cloud, Copy, Download, Lightbulb, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { farbe, FARBEN, neueId } from "@/lib/gestaltung";
 import { useSpeicher } from "@/lib/speicher";
 import { istDaten } from "@/lib/sync";
@@ -16,15 +17,16 @@ export default function EinstellungenSeite() {
     <div className="mx-auto max-w-2xl space-y-6">
       <h1 className="text-3xl font-black tracking-tight text-tinte sm:text-4xl">Einstellungen</h1>
       <SyncKarte />
+      <VorlagenKarte />
       <KategorienKarte />
       <BackupKarte />
     </div>
   );
 }
 
-function Karte({ titel, text, children }: { titel: string; text?: string; children: React.ReactNode }) {
+function Karte({ titel, text, children, id }: { titel: string; text?: string; children: React.ReactNode; id?: string }) {
   return (
-    <section className="rounded-3xl border-2 border-linie bg-white p-5 sm:p-6">
+    <section id={id} className="scroll-mt-24 rounded-3xl border-2 border-linie bg-white p-5 sm:p-6">
       <h2 className="text-xl font-black text-tinte">{titel}</h2>
       {text && <p className="mt-1 text-tinte-weich">{text}</p>}
       <div className="mt-4">{children}</div>
@@ -136,6 +138,53 @@ function SyncKarte() {
           </Knopf>
         </div>
       </div>
+    </Karte>
+  );
+}
+
+function VorlagenKarte() {
+  const { vorlagen, vorlageLoeschen, tipps, setTipps } = useSpeicher();
+  return (
+    <Karte
+      id="vorlagen"
+      titel="Trainingsvorlagen"
+      text="Der Baukasten für neue Trainings: Bausteine, Richtzeiten und Leitfaden-Tipps."
+    >
+      <ul className="space-y-2">
+        {vorlagen.map((v) => (
+          <li key={v.id} className="flex items-center gap-2 rounded-2xl border-2 border-linie p-2.5">
+            <Link href={`/einstellungen/vorlage?id=${v.id}`} className="min-w-0 flex-1">
+              <span className="block truncate font-extrabold text-tinte">{v.name}</span>
+              <span className="block truncate text-xs font-semibold text-tinte-leise">
+                {v.bausteine.map((b) => b.titel).join(" → ")}
+              </span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => confirm(`Vorlage „${v.name}“ löschen?`) && vorlageLoeschen(v.id)}
+              className="rounded-xl p-2 text-tinte-leise hover:bg-red-50 hover:text-red-600"
+              aria-label={`${v.name} löschen`}
+            >
+              <Trash2 className="h-4 w-4" strokeWidth={2.6} />
+            </button>
+            <Link href={`/einstellungen/vorlage?id=${v.id}`} className="rounded-xl p-2 text-tinte-leise hover:bg-papier" aria-label="Bearbeiten">
+              <ChevronRight className="h-5 w-5" strokeWidth={3} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <Link
+        href="/einstellungen/vorlage"
+        className="mt-3 inline-flex h-11 items-center gap-2 rounded-xl border-2 border-linie bg-white px-4 font-extrabold text-tinte hover:border-linie-stark"
+      >
+        <Plus className="h-4 w-4" strokeWidth={3} />
+        Neue Vorlage
+      </Link>
+      <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-2xl bg-amber-50 p-3">
+        <Lightbulb className="h-5 w-5 shrink-0 text-amber-500" strokeWidth={2.6} />
+        <span className="flex-1 text-sm font-bold text-amber-900">Leitfaden-Tipps in den Bausteinen anzeigen</span>
+        <input type="checkbox" checked={tipps} onChange={(e) => setTipps(e.target.checked)} className="h-5 w-5 accent-[#f59e0b]" />
+      </label>
     </Karte>
   );
 }

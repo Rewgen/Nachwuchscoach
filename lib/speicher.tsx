@@ -3,7 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { START_KATEGORIEN } from "./gestaltung";
 import { codeGueltig, codeNormalisieren, LEERE_DATEN, mische, neuerCode } from "./sync";
-import type { Altersklasse, Daten, Kategorie, Ort, Stundenteil, Training, Uebung } from "./types";
+import type { Altersklasse, Daten, Kategorie, Ort, Stundenteil, Training, Uebung, Vorlage } from "./types";
+import { datenNormalisieren, passenderBaustein, START_VORLAGEN } from "./vorlagen";
 
 // Alle Daten liegen lokal (localStorage) und werden – falls ein Sync-Code
 // eingerichtet ist – automatisch über /api/sync (Netlify Blobs) abgeglichen.
@@ -13,9 +14,10 @@ const SCHLUESSEL = {
   code: "nwc2-sync-code",
   zuletzt: "nwc2-sync-zuletzt",
   ansicht: "nwc2-ansicht",
+  tipps: "nwc2-tipps",
 };
 
-const START: Daten = { ...LEERE_DATEN, kategorien: START_KATEGORIEN };
+const START: Daten = { ...LEERE_DATEN, kategorien: START_KATEGORIEN, vorlagen: START_VORLAGEN };
 
 function lesen<T>(schluessel: string, standard: T): T {
   try {
@@ -59,6 +61,7 @@ interface Speicher {
   bereit: boolean;
   daten: Daten;
   kategorien: Kategorie[];
+  vorlagen: Vorlage[];
   kategorieNachId: Map<string, Kategorie>;
   uebungNachId: Map<string, Uebung>;
   uebungSpeichern: (u: Uebung) => void;
@@ -67,7 +70,12 @@ interface Speicher {
   kategorieLoeschen: (id: string) => void;
   trainingSpeichern: (t: Training) => void;
   trainingLoeschen: (id: string) => void;
-  zumTraining: (trainingId: string, uebungId: string) => void;
+  /** Fügt in den angegebenen oder den passendsten Baustein ein; liefert dessen Titel. */
+  zumTraining: (trainingId: string, uebungId: string, bausteinId?: string) => string | null;
+  vorlageSpeichern: (v: Vorlage) => void;
+  vorlageLoeschen: (id: string) => void;
+  tipps: boolean;
+  setTipps: (an: boolean) => void;
   importieren: (d: Daten) => void;
   sync: { code: string | null; status: SyncStatus; zuletzt: number | null; meldung: string };
   syncEinrichten: () => void;
@@ -91,6 +99,7 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
   const [zuletzt, setZuletzt] = useState<number | null>(null);
   const [ansicht, setAnsichtState] = useState<"karten" | "tabelle">("karten");
   const [filter, setFilter] = useState<UebungFilter>(LEERER_FILTER);
+  const [tipps, setTippsState] = useState(true);
 
   const datenRef = useRef<Daten>(START);
   const codeRef = useRef<string | null>(null);
@@ -127,7 +136,7 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
       }
       const { daten: entfernt } = (await res.json()) as { daten: Daten };
       if (codeRef.current !== c) return;
-      setDaten((lokal) => mische(entfernt, lokal));
+      setDaten((lokal) => datenNormalisieren(mische(entfernt, lokal)));
       const jetzt = Date.now();
       setZuletzt(jetzt);
       schreiben(SCHLUESSEL.zuletzt, jetzt);
@@ -163,7 +172,7 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
   // Laden
   useEffect(() => {
     const gespeichert = lesen<Daten>(SCHLUESSEL.daten, LEERE_DATEN);
-    const start = mische(START, gespeichert);
+    const start = datenNormalisieren(mische(START, gespeichert));
     datenRef.current = start;
     setDatenState(start);
     const c = lesen<string | null>(SCHLUESSEL.code, null);
@@ -171,6 +180,7 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
     setCode(c);
     setZuletzt(lesen<number | null>(SCHLUESSEL.zuletzt, null));
     setAnsichtState(lesen(SCHLUESSEL.ansicht, "karten"));
+    setTippsState(lesen(SCHLUESSEL.tipps, true));
     setBereit(true);
     if (c) void hochladen();
   }, [hochladen]);
@@ -215,8 +225,12 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
           ...d,
           uebungen: d.uebungen.filter((x) => x.id !== id),
           trainings: d.trainings.map((t) =>
-            t.eintraege.some((e) => e.uebungId === id)
-              ? { ...t, eintraege: t.eintraege.filter((e) => e.uebungId !== id), geaendert: jetzt }
+            t.bausteine.some((bs) => bs.eintraege.some((e) => e.uebungId === id))
+              ? {
+                  ...t,
+                  bausteine: t.bausteine.map((bs) => ({ ...bs, eintraege: bs.eintraege.filter((e) => e.uebungId !== id) })),
+                  geaendert: jetzt,
+                }
               : t
           ),
           geloescht: { ...d.geloescht, [id]: jetzt },
@@ -277,17 +291,56 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
   );
 
   const zumTraining = useCallback(
-    (trainingId: string, uebungId: string) =>
+    (trainingId: string, uebungId: string, bausteinId?: string) => {
+      const t = datenRef.current.trainings.find((x) => x.id === trainingId);
+      const u = datenRef.current.uebungen.find((x) => x.id === uebungId);
+      if (!t || !u) return null;
+      const ziel = bausteinId ? t.bausteine.find((x) => x.id === bausteinId) : passenderBaustein(t, u);
+      if (!ziel) return null;
+      if (ziel.eintraege.some((e) => e.uebungId === uebungId)) return ziel.titel;
       aendern((d) => ({
         ...d,
-        trainings: d.trainings.map((t) =>
-          t.id === trainingId && !t.eintraege.some((e) => e.uebungId === uebungId)
-            ? { ...t, eintraege: [...t.eintraege, { uebungId, erledigt: false }], geaendert: Date.now() }
-            : t
+        trainings: d.trainings.map((x) =>
+          x.id === trainingId
+            ? {
+                ...x,
+                bausteine: x.bausteine.map((bs) =>
+                  bs.id === ziel.id ? { ...bs, eintraege: [...bs.eintraege, { uebungId, erledigt: false }] } : bs
+                ),
+                geaendert: Date.now(),
+              }
+            : x
         ),
+      }));
+      return ziel.titel;
+    },
+    [aendern]
+  );
+
+  const vorlageSpeichern = useCallback(
+    (v: Vorlage) =>
+      aendern((d) => {
+        const neu = { ...v, geaendert: Date.now() };
+        const da = d.vorlagen.some((x) => x.id === v.id);
+        return { ...d, vorlagen: da ? d.vorlagen.map((x) => (x.id === v.id ? neu : x)) : [...d.vorlagen, neu] };
+      }),
+    [aendern]
+  );
+
+  const vorlageLoeschen = useCallback(
+    (id: string) =>
+      aendern((d) => ({
+        ...d,
+        vorlagen: d.vorlagen.filter((x) => x.id !== id),
+        geloescht: { ...d.geloescht, [id]: Date.now() },
       })),
     [aendern]
   );
+
+  const setTipps = useCallback((an: boolean) => {
+    setTippsState(an);
+    schreiben(SCHLUESSEL.tipps, an);
+  }, []);
 
   const importieren = useCallback((fremd: Daten) => aendern((d) => mische(d, fremd)), [aendern]);
 
@@ -332,10 +385,16 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
       const ib = START_KATEGORIEN.findIndex((k) => k.id === b.id);
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.name.localeCompare(b.name, "de");
     });
+    const vorlagen = [...daten.vorlagen].sort((a, b) => {
+      const ia = START_VORLAGEN.findIndex((v) => v.id === a.id);
+      const ib = START_VORLAGEN.findIndex((v) => v.id === b.id);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.name.localeCompare(b.name, "de");
+    });
     return {
       bereit,
       daten,
       kategorien,
+      vorlagen,
       kategorieNachId: new Map(kategorien.map((k) => [k.id, k])),
       uebungNachId: new Map(daten.uebungen.map((u) => [u.id, u])),
       uebungSpeichern,
@@ -345,6 +404,10 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
       trainingSpeichern,
       trainingLoeschen,
       zumTraining,
+      vorlageSpeichern,
+      vorlageLoeschen,
+      tipps,
+      setTipps,
       importieren,
       sync: { code, status: code ? status : "aus", zuletzt, meldung },
       syncEinrichten,
@@ -372,6 +435,10 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
     trainingSpeichern,
     trainingLoeschen,
     zumTraining,
+    vorlageSpeichern,
+    vorlageLoeschen,
+    tipps,
+    setTipps,
     importieren,
     syncEinrichten,
     syncVerbinden,

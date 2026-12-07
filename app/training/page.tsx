@@ -3,14 +3,29 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowLeft, ArrowUp, Backpack, Check, Clock, Copy, Plus, Printer, Trash2, X } from "lucide-react";
+import { ArrowLeft, Backpack, Check, Copy, LayoutTemplate, Plus, Printer, Trash2, X } from "lucide-react";
 import { datumLang, heuteIso, neueId } from "@/lib/gestaltung";
 import { useSpeicher } from "@/lib/speicher";
 import { gesamtDauer, packliste } from "@/lib/training";
-import type { Training } from "@/lib/types";
-import { KategorieAbzeichen } from "@/components/KategorieIcon";
+import type { Baustein, Training } from "@/lib/types";
+import {
+  AMPEL_STIL,
+  alleEintraege,
+  ampel,
+  ampelText,
+  bausteinDauer,
+  DAUER_OPTIONEN,
+  leererBaustein,
+  minutenVerteilen,
+  hauptteilErgaenzen,
+  vorAbschlussEinfuegen,
+  vorlageAusTraining,
+} from "@/lib/vorlagen";
+import BausteinKarte from "@/components/BausteinKarte";
 import UebungAuswahl from "@/components/UebungAuswahl";
-import { eingabeKlasse, Knopf } from "@/components/ui";
+import { eingabeKlasse, Knopf, Pille } from "@/components/ui";
+
+const BALKEN_FARBEN = ["bg-amber-400", "bg-violet-400", "bg-primaer", "bg-sky-400", "bg-rose-400", "bg-emerald-400"];
 
 export default function TrainingSeite() {
   return (
@@ -23,8 +38,9 @@ export default function TrainingSeite() {
 function Inhalt() {
   const id = useSearchParams().get("id") ?? "";
   const router = useRouter();
-  const { bereit, daten, uebungNachId, kategorieNachId, trainingSpeichern, trainingLoeschen } = useSpeicher();
-  const [auswahl, setAuswahl] = useState(false);
+  const { bereit, daten, uebungNachId, trainingSpeichern, trainingLoeschen, vorlageSpeichern } = useSpeicher();
+  const [auswahlFuer, setAuswahlFuer] = useState<string | null>(null);
+  const [vorlageDialog, setVorlageDialog] = useState(false);
 
   if (!bereit) return null;
   const t = daten.trainings.find((x) => x.id === id);
@@ -40,20 +56,24 @@ function Inhalt() {
   }
 
   const speichere = (teil: Partial<Training>) => trainingSpeichern({ ...t, ...teil });
-  const dauer = gesamtDauer(t, uebungNachId);
+  const bausteinAendern = (bid: string, teil: Partial<Baustein>) =>
+    speichere({ bausteine: t.bausteine.map((x) => (x.id === bid ? { ...x, ...teil } : x)) });
+  const verschieben = (i: number, r: -1 | 1) => {
+    const j = i + r;
+    const neu = [...t.bausteine];
+    [neu[i], neu[j]] = [neu[j], neu[i]];
+    speichere({ bausteine: neu });
+  };
+
+  const geplant = gesamtDauer(t, uebungNachId);
+  const richtzeitSumme = t.bausteine.reduce((s, x) => s + x.minuten, 0);
+  const a = ampel(geplant, t.dauer);
   const pack = packliste(t, uebungNachId);
   const gepackt = new Set(t.gepackt);
-  const erledigt = t.eintraege.filter((e) => e.erledigt).length;
+  const eintraege = alleEintraege(t);
+  const erledigt = eintraege.filter((e) => e.erledigt).length;
 
-  function verschieben(i: number, richtung: -1 | 1) {
-    const j = i + richtung;
-    if (!t || j < 0 || j >= t.eintraege.length) return;
-    const neu = [...t.eintraege];
-    [neu[i], neu[j]] = [neu[j], neu[i]];
-    speichere({ eintraege: neu });
-  }
-
-  function alsVorlage() {
+  function alsKopie() {
     if (!t) return;
     const jetzt = Date.now();
     const neuId = neueId("t");
@@ -61,7 +81,7 @@ function Inhalt() {
       ...t,
       id: neuId,
       datum: heuteIso(1),
-      eintraege: t.eintraege.map((e) => ({ ...e, erledigt: false })),
+      bausteine: t.bausteine.map((x) => ({ ...x, id: neueId("b"), eintraege: x.eintraege.map((e) => ({ ...e, erledigt: false })) })),
       gepackt: [],
       erstellt: jetzt,
       geaendert: jetzt,
@@ -79,17 +99,15 @@ function Inhalt() {
         Alle Trainings
       </Link>
 
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0 flex-1">
-          <label className="print-verbergen inline-flex items-center gap-2 text-sm font-extrabold text-primaer">
-            <input
-              type="date"
-              value={t.datum}
-              onChange={(e) => e.target.value && speichere({ datum: e.target.value })}
-              className="rounded-lg bg-primaer-hell px-2 py-1 font-extrabold text-primaer focus:outline-none"
-              aria-label="Datum"
-            />
-          </label>
+          <input
+            type="date"
+            value={t.datum}
+            onChange={(e) => e.target.value && speichere({ datum: e.target.value })}
+            className="print-verbergen rounded-lg bg-primaer-hell px-2 py-1 text-sm font-extrabold text-primaer focus:outline-none"
+            aria-label="Datum"
+          />
           <p className="hidden text-sm font-extrabold text-tinte-weich print:block">{datumLang(t.datum)}</p>
           <input
             value={t.titel}
@@ -99,12 +117,16 @@ function Inhalt() {
             className="mt-1 w-full bg-transparent text-3xl font-black tracking-tight text-tinte placeholder:text-tinte focus:outline-none sm:text-4xl"
           />
         </div>
-        <div className="print-verbergen flex gap-2">
+        <div className="print-verbergen flex flex-wrap gap-2">
           <Knopf art="weiss" groesse="klein" onClick={() => window.print()}>
             <Printer className="h-4 w-4" strokeWidth={2.6} />
             Drucken
           </Knopf>
-          <Knopf art="weiss" groesse="klein" onClick={alsVorlage} title="Als Vorlage für ein neues Training kopieren">
+          <Knopf art="weiss" groesse="klein" onClick={() => setVorlageDialog(true)}>
+            <LayoutTemplate className="h-4 w-4" strokeWidth={2.6} />
+            Als Vorlage
+          </Knopf>
+          <Knopf art="weiss" groesse="klein" onClick={alsKopie} title="Training kopieren">
             <Copy className="h-4 w-4" strokeWidth={2.6} />
             Kopieren
           </Knopf>
@@ -124,112 +146,116 @@ function Inhalt() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="min-w-0">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-lg font-black text-tinte">
-              Übungen{" "}
-              <span className="text-tinte-leise">
-                {t.eintraege.length > 0 && `· ${erledigt}/${t.eintraege.length} erledigt`}
-              </span>
-            </h2>
-            {dauer > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-tinte px-3 py-1 text-sm font-extrabold text-white tabular">
-                <Clock className="h-4 w-4" strokeWidth={2.6} />
-                {dauer} min
-              </span>
-            )}
+      {/* Zeitplan */}
+      <div className="mb-6 rounded-3xl border-2 border-linie bg-white p-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <div className="print-verbergen flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-sm font-black text-tinte">Dauer</span>
+            {DAUER_OPTIONEN.map((d) => (
+              <Pille
+                key={d}
+                aktiv={t.dauer === d}
+                onClick={() => speichere({ dauer: d, bausteine: minutenVerteilen(t.bausteine, d) })}
+              >
+                {d}
+              </Pille>
+            ))}
+            <input
+              type="number"
+              inputMode="numeric"
+              min={15}
+              max={240}
+              defaultValue={DAUER_OPTIONEN.includes(t.dauer) ? "" : t.dauer}
+              key={t.dauer}
+              onBlur={(e) => {
+                const d = Number(e.target.value);
+                if (d >= 15) speichere({ dauer: d, bausteine: minutenVerteilen(t.bausteine, d) });
+              }}
+              placeholder="min"
+              aria-label="Eigene Dauer in Minuten"
+              className="h-9 w-16 rounded-full border-2 border-linie px-2 text-center text-sm font-bold focus:border-primaer focus:outline-none"
+            />
           </div>
-
-          {t.eintraege.length === 0 ? (
-            <button
-              type="button"
-              onClick={() => setAuswahl(true)}
-              className="flex w-full flex-col items-center rounded-3xl border-2 border-dashed border-linie-stark bg-white px-6 py-10 text-center hover:border-primaer"
-            >
-              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-akzent text-white">
-                <Plus className="h-7 w-7" strokeWidth={3} />
-              </span>
-              <span className="mt-3 text-lg font-black text-tinte">Übungen hinzufügen</span>
-              <span className="text-tinte-weich">aus deiner Sammlung</span>
-            </button>
-          ) : (
-            <ol className="space-y-2.5">
-              {t.eintraege.map((e, i) => {
-                const u = uebungNachId.get(e.uebungId);
+          <span className={`ml-auto inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-extrabold tabular ${AMPEL_STIL[a].klasse}`}>
+            <span className={`h-2.5 w-2.5 rounded-full ${AMPEL_STIL[a].punkt}`} />
+            Übungen {ampelText(geplant, t.dauer)}
+          </span>
+        </div>
+        {t.bausteine.length > 0 && (
+          <>
+            <div className="mt-3 flex h-3 gap-0.5 overflow-hidden rounded-full">
+              {t.bausteine.map((bs, i) => {
+                const ba = ampel(bausteinDauer(bs, uebungNachId), bs.minuten);
                 return (
-                  <li
-                    key={e.uebungId}
-                    className={`flex items-center gap-3 rounded-3xl border-2 bg-white p-3 transition ${
-                      e.erledigt ? "border-emerald-200 bg-emerald-50/50" : "border-linie"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        speichere({
-                          eintraege: t.eintraege.map((x, j) => (j === i ? { ...x, erledigt: !x.erledigt } : x)),
-                        })
-                      }
-                      aria-pressed={e.erledigt}
-                      aria-label={e.erledigt ? "Als offen markieren" : "Abhaken"}
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[3px] transition ${
-                        e.erledigt ? "border-emerald-500 bg-emerald-500 text-white" : "border-linie-stark text-transparent hover:border-emerald-400"
-                      }`}
-                    >
-                      <Check className="h-5 w-5" strokeWidth={3.5} />
-                    </button>
-                    <KategorieAbzeichen k={u ? kategorieNachId.get(u.kategorien[0]) : undefined} groesse={44} />
-                    <div className="min-w-0 flex-1">
-                      {u ? (
-                        <Link
-                          href={`/uebung?id=${u.id}`}
-                          className={`block truncate text-[17px] font-black ${e.erledigt ? "text-tinte-leise line-through" : "text-tinte"}`}
-                        >
-                          {u.name}
-                        </Link>
-                      ) : (
-                        <span className="text-tinte-leise">(gelöschte Übung)</span>
-                      )}
-                      {u && (
-                        <span className="block truncate text-sm font-semibold text-tinte-leise">
-                          {[u.dauer != null ? `${u.dauer} min` : "", u.kurz].filter(Boolean).join(" · ")}
-                        </span>
-                      )}
-                      {u?.ablauf && <p className="mt-1 hidden whitespace-pre-line text-sm text-tinte-weich print:block">{u.ablauf}</p>}
-                    </div>
-                    <div className="print-verbergen flex shrink-0 flex-col sm:flex-row">
-                      <MiniKnopf onClick={() => verschieben(i, -1)} aus={i === 0} label="Nach oben">
-                        <ArrowUp className="h-4 w-4" strokeWidth={3} />
-                      </MiniKnopf>
-                      <MiniKnopf onClick={() => verschieben(i, 1)} aus={i === t.eintraege.length - 1} label="Nach unten">
-                        <ArrowDown className="h-4 w-4" strokeWidth={3} />
-                      </MiniKnopf>
-                      <MiniKnopf
-                        onClick={() => speichere({ eintraege: t.eintraege.filter((_, j) => j !== i) })}
-                        label="Aus dem Training entfernen"
-                      >
-                        <X className="h-4 w-4" strokeWidth={3} />
-                      </MiniKnopf>
-                    </div>
-                  </li>
+                  <span
+                    key={bs.id}
+                    title={`${bs.titel}: ${bs.minuten} min`}
+                    className={`${BALKEN_FARBEN[i % BALKEN_FARBEN.length]} ${ba === "leer" ? "opacity-30" : ""}`}
+                    style={{ width: `${(bs.minuten / (richtzeitSumme || 1)) * 100}%` }}
+                  />
                 );
               })}
-              <li className="print-verbergen">
-                <button
-                  type="button"
-                  onClick={() => setAuswahl(true)}
-                  className="flex w-full items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-linie-stark py-3.5 font-extrabold text-tinte-weich hover:border-primaer hover:text-primaer"
-                >
-                  <Plus className="h-5 w-5" strokeWidth={3} />
-                  Übung hinzufügen
-                </button>
-              </li>
-            </ol>
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-x-3 text-xs font-bold text-tinte-leise">
+              {t.bausteine.map((bs, i) => (
+                <span key={bs.id} className="inline-flex items-center gap-1">
+                  <span className={`h-2 w-2 rounded-full ${BALKEN_FARBEN[i % BALKEN_FARBEN.length]}`} />
+                  {bs.titel} {bs.minuten}′
+                </span>
+              ))}
+              {richtzeitSumme !== t.dauer && (
+                <span className="text-amber-700">Richtzeiten ergeben {richtzeitSumme} von {t.dauer} min</span>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 space-y-4">
+          {t.bausteine.length === 0 && (
+            <p className="rounded-3xl border-2 border-dashed border-linie-stark bg-white p-6 text-center text-tinte-weich">
+              Noch keine Bausteine – füge unten einen Hauptteil oder Baustein hinzu.
+            </p>
           )}
-        </section>
+          {t.bausteine.map((bs, i) => (
+            <BausteinKarte
+              key={bs.id}
+              t={t}
+              bs={bs}
+              nummer={i + 1}
+              aendern={(teil) => bausteinAendern(bs.id, teil)}
+              hoch={i > 0 ? () => verschieben(i, -1) : undefined}
+              runter={i < t.bausteine.length - 1 ? () => verschieben(i, 1) : undefined}
+              entfernen={() => {
+                if (bs.eintraege.length === 0 || confirm(`Baustein „${bs.titel}“ mit ${bs.eintraege.length} Übung(en) löschen?`)) {
+                  speichere({ bausteine: t.bausteine.filter((x) => x.id !== bs.id) });
+                }
+              }}
+              uebungenWaehlen={() => setAuswahlFuer(bs.id)}
+            />
+          ))}
+          <div className="print-verbergen grid grid-cols-2 gap-2">
+            <Knopf art="weiss" onClick={() => speichere({ bausteine: hauptteilErgaenzen(t) })}>
+              <Plus className="h-4 w-4" strokeWidth={3} />
+              Hauptteil
+            </Knopf>
+            <Knopf art="weiss" onClick={() => speichere({ bausteine: vorAbschlussEinfuegen(t.bausteine, leererBaustein()) })}>
+              <Plus className="h-4 w-4" strokeWidth={3} />
+              Baustein
+            </Knopf>
+          </div>
+        </div>
 
         <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
+          <div className="rounded-3xl border-2 border-linie bg-white p-4 text-center">
+            <p className="text-sm font-extrabold text-tinte-leise">Am Platz</p>
+            <p className="text-3xl font-black text-tinte tabular">
+              {erledigt}/{eintraege.length}
+            </p>
+            <p className="text-sm font-bold text-tinte-weich">Übungen erledigt</p>
+          </div>
+
           <div className="overflow-hidden rounded-3xl border-2 border-linie bg-white">
             <div className="flex items-center justify-between bg-akzent px-5 py-3.5 text-white">
               <h2 className="flex items-center gap-2 text-lg font-black">
@@ -245,7 +271,7 @@ function Inhalt() {
             <div className="p-3">
               {pack.length === 0 ? (
                 <p className="px-2 py-3 text-sm text-tinte-weich">
-                  {t.eintraege.length === 0 ? "Füge Übungen hinzu – das Material erscheint hier." : "Kein Material nötig."}
+                  {eintraege.length === 0 ? "Füll die Bausteine – das Material erscheint hier." : "Kein Material nötig."}
                 </p>
               ) : (
                 <ul>
@@ -302,32 +328,54 @@ function Inhalt() {
         </aside>
       </div>
 
-      {auswahl && <UebungAuswahl t={t} schliessen={() => setAuswahl(false)} />}
+      {auswahlFuer && <UebungAuswahl t={t} bausteinId={auswahlFuer} schliessen={() => setAuswahlFuer(null)} />}
+      {vorlageDialog && (
+        <VorlageSpeichern
+          vorschlag={t.titel || "Meine Vorlage"}
+          schliessen={() => setVorlageDialog(false)}
+          speichern={(name, mitUebungen) => {
+            vorlageSpeichern(vorlageAusTraining(t, name, mitUebungen));
+            setVorlageDialog(false);
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function MiniKnopf({
-  onClick,
-  aus = false,
-  label,
-  children,
+function VorlageSpeichern({
+  vorschlag,
+  schliessen,
+  speichern,
 }: {
-  onClick: () => void;
-  aus?: boolean;
-  label: string;
-  children: React.ReactNode;
+  vorschlag: string;
+  schliessen: () => void;
+  speichern: (name: string, mitUebungen: boolean) => void;
 }) {
+  const [name, setName] = useState(vorschlag);
+  const [mit, setMit] = useState(false);
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={aus}
-      title={label}
-      aria-label={label}
-      className="flex h-8 w-8 items-center justify-center rounded-full text-tinte-leise hover:bg-papier hover:text-tinte disabled:opacity-25"
-    >
-      {children}
-    </button>
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true">
+      <button type="button" aria-label="Schließen" className="absolute inset-0 bg-tinte/40" onClick={schliessen} />
+      <div className="relative w-full max-w-md space-y-4 rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-3xl">
+        <div className="flex items-start justify-between">
+          <h2 className="text-lg font-black text-tinte">Als Vorlage speichern</h2>
+          <button type="button" onClick={schliessen} className="rounded-xl p-2 text-tinte-leise hover:bg-black/5" aria-label="Schließen">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <input value={name} onChange={(e) => setName(e.target.value)} className={eingabeKlasse} aria-label="Name der Vorlage" autoFocus />
+        <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-papier p-3">
+          <input type="checkbox" checked={mit} onChange={(e) => setMit(e.target.checked)} className="mt-1 h-5 w-5 accent-[#2f6feb]" />
+          <span>
+            <span className="block font-extrabold text-tinte">Übungen mitnehmen</span>
+            <span className="text-sm text-tinte-weich">Sonst nur die Struktur: Bausteine, Richtzeiten, Tipps.</span>
+          </span>
+        </label>
+        <Knopf onClick={() => name.trim() && speichern(name.trim(), mit)} disabled={!name.trim()} className="w-full">
+          Vorlage speichern
+        </Knopf>
+      </div>
+    </div>
   );
 }

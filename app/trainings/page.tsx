@@ -4,16 +4,18 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Clock, Plus } from "lucide-react";
-import { datumKurz, heuteIso, neueId } from "@/lib/gestaltung";
+import { datumKurz, heuteIso } from "@/lib/gestaltung";
 import { useSpeicher } from "@/lib/speicher";
 import { gesamtDauer } from "@/lib/training";
 import type { Training } from "@/lib/types";
-import { eingabeKlasse, Knopf, LeerBild } from "@/components/ui";
+import { alleEintraege } from "@/lib/vorlagen";
+import NeuesTrainingDialog from "@/components/NeuesTrainingDialog";
+import { Knopf, LeerBild } from "@/components/ui";
 
 export default function TrainingsSeite() {
   const router = useRouter();
-  const { bereit, daten, uebungNachId, trainingSpeichern } = useSpeicher();
-  const [datum, setDatum] = useState(heuteIso(1));
+  const { bereit, daten, uebungNachId } = useSpeicher();
+  const [dialog, setDialog] = useState(false);
 
   if (!bereit) return null;
 
@@ -21,33 +23,26 @@ export default function TrainingsSeite() {
   const anstehend = daten.trainings.filter((t) => t.datum >= heute).sort((a, b) => a.datum.localeCompare(b.datum));
   const vergangen = daten.trainings.filter((t) => t.datum < heute).sort((a, b) => b.datum.localeCompare(a.datum));
 
-  function anlegen() {
-    const jetzt = Date.now();
-    const id = neueId("t");
-    trainingSpeichern({ id, datum, titel: "", notiz: "", eintraege: [], gepackt: [], erstellt: jetzt, geaendert: jetzt });
-    router.push(`/training?id=${id}`);
-  }
 
   return (
     <div className="mx-auto max-w-3xl">
       <h1 className="text-3xl font-black tracking-tight text-tinte sm:text-4xl">Trainings</h1>
       <p className="mt-1 font-semibold text-tinte-weich">Plane dein nächstes Training – mit Packliste für den Tag.</p>
 
-      <div className="mt-6 flex flex-col gap-3 rounded-3xl border-2 border-linie bg-white p-4 sm:flex-row sm:items-center">
-        <span className="font-black text-tinte">Neues Training am</span>
-        <input type="date" value={datum} onChange={(e) => setDatum(e.target.value)} className={`${eingabeKlasse} sm:w-48`} aria-label="Datum" />
-        <Knopf art="akzent" onClick={anlegen} disabled={!datum} className="sm:ml-auto">
-          <Plus className="h-5 w-5" strokeWidth={3} />
-          Anlegen
-        </Knopf>
-      </div>
+      <Knopf art="akzent" groesse="gross" onClick={() => setDialog(true)} className="mt-6 w-full sm:w-auto">
+        <Plus className="h-5 w-5" strokeWidth={3} />
+        Neues Training planen
+      </Knopf>
+      {dialog && (
+        <NeuesTrainingDialog schliessen={() => setDialog(false)} angelegt={(t) => router.push(`/training?id=${t.id}`)} />
+      )}
 
       {daten.trainings.length === 0 ? (
         <div className="mt-8 flex flex-col items-center text-center">
           <LeerBild className="w-56 opacity-90" />
           <p className="mt-3 text-lg font-black text-tinte">Noch kein Training geplant</p>
           <p className="mt-1 max-w-sm text-tinte-weich">
-            Leg oben ein Training an oder tippe bei einer Übung auf „Training“.
+            Wähle eine Vorlage – Aufwärmen, Hauptteil, Abschluss sind dann schon vorbereitet.
           </p>
         </div>
       ) : (
@@ -81,7 +76,8 @@ function Abschnitt({ titel, leer, children }: { titel: string; leer?: string; ch
 
 function TrainingZeile({ t, dauer, hervorgehoben = false }: { t: Training; dauer: number; hervorgehoben?: boolean }) {
   const d = datumKurz(t.datum);
-  const erledigt = t.eintraege.filter((e) => e.erledigt).length;
+  const eintraege = alleEintraege(t);
+  const erledigt = eintraege.filter((e) => e.erledigt).length;
   return (
     <li>
       <Link
@@ -104,7 +100,7 @@ function TrainingZeile({ t, dauer, hervorgehoben = false }: { t: Training; dauer
           <span className="block truncate text-lg font-black text-tinte">{t.titel || "Training"}</span>
           <span className="flex flex-wrap items-center gap-x-3 text-sm font-bold text-tinte-leise">
             <span>
-              {t.eintraege.length} {t.eintraege.length === 1 ? "Übung" : "Übungen"}
+              {eintraege.length} {eintraege.length === 1 ? "Übung" : "Übungen"} · {t.bausteine.length} Bausteine
             </span>
             {dauer > 0 && (
               <span className="inline-flex items-center gap-1">

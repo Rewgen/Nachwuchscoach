@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Backpack, CalendarDays, Clock, Copy, MapPin, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { alterLabel, datumKurz, farbe, ortLabel, teilLabel } from "@/lib/gestaltung";
 import { useSpeicher } from "@/lib/speicher";
+import { alleEintraege } from "@/lib/vorlagen";
 import { KategorieIcon, KategorieMarke } from "@/components/KategorieIcon";
 import ZumTrainingDialog from "@/components/ZumTrainingDialog";
 import { Knopf, KnopfLink } from "@/components/ui";
@@ -41,7 +42,7 @@ function Inhalt() {
   const f = farbe(kats[0]?.farbe);
   const punkte = u.ablauf.split("\n").map((z) => z.replace(/^[-•*]\s*/, "").trim()).filter(Boolean);
   const inTrainings = daten.trainings
-    .filter((t) => t.eintraege.some((e) => e.uebungId === u.id))
+    .filter((t) => alleEintraege(t).some((e) => e.uebungId === u.id))
     .sort((a, b) => b.datum.localeCompare(a.datum));
 
   const fakten = [
