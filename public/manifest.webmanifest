@@ -1,7 +1,7 @@
 {
   "name": "Nachwuchscoach – Übungen & Trainings",
   "short_name": "Nachwuchscoach",
-  "description": "Eigene Übungen für das Kindertraining anlegen und das nächste Training mit Packliste planen.",
+  "description": "Übungen sammeln, Trainings planen und Anwesenheit, Mitglieder und Warteliste führen.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

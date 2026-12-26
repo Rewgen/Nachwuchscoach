@@ -393,8 +393,14 @@ export function trainingNormalisieren(t: Training & { eintraege?: Training["baus
   };
 }
 
+/** Bringt ältere Datenstände auf die aktuelle Form. */
 export function datenNormalisieren(d: Daten): Daten {
-  const trainings = d.trainings.map((t) => trainingNormalisieren(t));
-  const geaendert = trainings.some((t, i) => t !== d.trainings[i]);
-  return geaendert || !d.vorlagen ? { ...d, trainings, vorlagen: d.vorlagen ?? [] } : d;
+  return {
+    ...d,
+    trainings: d.trainings.map((t) => trainingNormalisieren(t)),
+    vorlagen: d.vorlagen ?? [],
+    gruppen: d.gruppen ?? [],
+    kinder: d.kinder ?? [],
+    termine: d.termine ?? [],
+  };
 }

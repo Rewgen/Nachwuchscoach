@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Nunito } from "next/font/google";
 import "./globals.css";
 import { SpeicherProvider } from "@/lib/speicher";
+import GeburtstagsWaechter from "@/components/GeburtstagsWaechter";
 import Kopfzeile from "@/components/Kopfzeile";
 import ServiceWorkerRegistrierung from "@/components/ServiceWorkerRegistrierung";
 
@@ -13,7 +14,7 @@ const nunito = Nunito({
 
 export const metadata: Metadata = {
   title: "Nachwuchscoach – Übungen & Trainings",
-  description: "Eigene Übungen für das Kindertraining anlegen und das nächste Training mit Packliste planen.",
+  description: "Übungen sammeln, Trainings planen und Anwesenheit, Mitglieder und Warteliste führen.",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
@@ -37,6 +38,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className="min-h-screen antialiased">
         <SpeicherProvider>
           <Kopfzeile />
+          <GeburtstagsWaechter />
           <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-5 sm:px-6 sm:pt-8">{children}</main>
         </SpeicherProvider>
         <ServiceWorkerRegistrierung />

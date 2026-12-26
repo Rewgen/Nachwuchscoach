@@ -3,13 +3,24 @@
 Persönliche Trainings-App eines Leichtathletik-Kindertrainers – aufgebaut wie
 eine Fitness-Plan-App: Er legt seine Übungen selbst an (Sammlung startet
 LEER, keine vorgefertigten Übungen), plant damit Trainings mit Datum und sieht
-pro Training die Packliste. Sprache der UI und des Codes (Bezeichner,
+pro Training die Packliste. Davon getrennt gibt es den Bereich „Kinder“ mit
+Anwesenheit, Mitgliedern und Warteliste. Sprache der UI und des Codes (Bezeichner,
 Kommentare): **Deutsch**.
+
+## Datenschutz (wichtig)
+
+- **Das GitHub-Repo ist öffentlich.** Namen, Geburtstage oder Kontakte der
+  Kinder dürfen NIE in Code, Tests, Doku, Commits oder Screenshots landen –
+  für Tests nur erfundene Namen. Echte Listen kommen als Import-Datei
+  („Backup einlesen“) in die App, nicht ins Repo.
+- Kinderdaten verlassen das Gerät nur verschlüsselt (siehe Sync); der
+  Push-Server kennt nur Kalendertage.
 
 ## Architektur
 
-- Next.js App Router, statischer Export der Seiten + EINE Netlify-Funktion
-  (`netlify/functions/sync.ts`, Pfad `/api/sync`). Kein Login.
+- Next.js App Router, statischer Export der Seiten + Netlify-Funktionen
+  `sync` (`/api/sync`), `push` (`/api/push`) und `geburtstage` (geplant,
+  täglich 6 Uhr UTC). Kein Login.
 - Seiten: `/` (Meine Übungen: Karten/Tabelle, Suche, Filter),
   `/uebung?id=…` (Detail), `/uebung/bearbeiten` (`?id=` bearbeiten,
   `?kopie=` duplizieren, ohne Parameter neu), `/trainings` (Liste),
@@ -17,21 +28,41 @@ Kommentare): **Deutsch**.
   `/einstellungen` (Sync, Vorlagen, Kategorien, Backup; Vorlagen-Editor unter `/einstellungen/vorlage`). Seiten mit `useSearchParams`
   brauchen `<Suspense>`. **Aus page.tsx nur den Default-Export** –
   Hilfskomponenten nach `components/`, Logik nach `lib/`.
+- Bereich **Kinder** (`/kinder` Anwesenheit, `/kinder/mitglieder`,
+  `/kinder/warteliste`, Komponenten in `components/kinder/`), bewusst getrennt
+  von der Trainingsplanung – keine Verknüpfung mit `Training`.
 - Datenmodell `lib/types.ts`: `Kategorie`, `Uebung` (Equipment mit Anzahl),
-  `Training` (Bausteine mit Einträgen + abgehaktes Material), `Vorlage`, `Daten.geloescht`
+  `Training` (Bausteine mit Einträgen + abgehaktes Material), `Vorlage`,
+  `Gruppe`, `Kind` (Mitglied ODER Warteliste, nur `status` unterscheidet),
+  `Termin` (Anwesenheit), `Daten.geloescht`
   (Tombstones). JEDE Änderung setzt `geaendert = Date.now()`.
 - Zustand `lib/speicher.tsx`: alles im localStorage (`nwc2-daten`), alle
   Schreibaktionen laufen über `aendern()`, das den Sync anstößt.
   Start-Kategorien (`START_KATEGORIEN` in `lib/gestaltung.ts`, feste IDs,
   `geaendert: 0`) werden beim Laden eingemischt.
-- **Sync per Code** (Nutzerwunsch, ausdrücklich OHNE Supabase): Code
-  `XXXX-XXXX-XXXX` (`lib/sync.ts`), Speicherung in Netlify Blobs (Store
-  `nachwuchscoach-sync`, Schlüssel = Code). Client schickt automatisch
-  (1,2 s nach Änderung, beim Öffnen/Fokus/online, alle 60 s) den ganzen
-  Stand per POST; Server mischt (`mische`: pro Eintrag gewinnt neueres
-  `geaendert`, Tombstones schlagen ältere Stände) und liefert das Ergebnis.
-  Logik testbar in `lib/sync-server.ts`. In `next dev` gibt es `/api/sync`
-  nicht → Status „nur in der Live-Version“.
+- **Sync per Code** (Nutzerwunsch, ausdrücklich OHNE Supabase),
+  Ende-zu-Ende-verschlüsselt: Aus dem Code `XXXX-XXXX-XXXX` leitet das Gerät
+  per PBKDF2 AES-Schlüssel und Ablage-ID ab (`lib/krypto.ts`). Der Server
+  (`lib/sync-server.ts`, Blobs-Store `nachwuchscoach-tresor`) legt nur Pakete
+  ab; gemischt wird im Client (`lib/sync-client.ts`, `mische` in `lib/sync.ts`:
+  pro Eintrag gewinnt neueres `geaendert`, Tombstones schlagen ältere Stände,
+  Anwesenheit wird pro Kind gemischt). ETag + 409 verhindern Überschreiben.
+  Salz, Rundenzahl und Paketformat nicht ändern, sonst sind alte Daten
+  unlesbar. Altbestand (Store `nachwuchscoach-sync`, Klartext, Schlüssel =
+  Code) wird beim ersten Abgleich übernommen und gelöscht; neu erzeugte Codes
+  gehen nie zum Server. In `next dev` gibt es `/api/*` nicht.
+- **Termine** (`lib/kinder.ts`, `lib/ferien.ts`): Regeltermine entstehen
+  rechnerisch aus Wochentag der Gruppe minus NRW-Ferien/Feiertage und werden
+  erst beim Eintragen gespeichert (ID `a-<gruppe>-<datum>`, damit Geräte
+  nichts doppeln). Ferien sind bis Sommer 2028 hinterlegt, danach ergänzen.
+  Gruppenwechsel mit Datum in `Kind.gruppen`, Vorschlag zum Jahreswechsel
+  über `Gruppe.maxAlter` (Alter am 31.12.).
+- **Geburtstage** (`lib/geburtstage.ts`): 29. Februar gilt sonst als 1. März.
+  „Noch gratulieren“, bis abgehakt oder das Kind wieder im Training war.
+  Push: App legt Texte mit Namen in den Cache `nwc-erinnerungen`, meldet dem
+  Server nur Tage; `public/sw.js` setzt beides zusammen. VAPID-Schlüssel
+  entstehen von selbst im Store `nachwuchscoach-push` (nicht löschen, sonst
+  müssen alle Geräte neu einschalten).
 - Packliste (`lib/training.ts`): pro Material (Name normalisiert) die
   HÖCHSTE Anzahl einer einzelnen Übung, nicht die Summe.
 - **Baukasten** (`lib/vorlagen.ts`): Ein Training besteht aus `bausteine`

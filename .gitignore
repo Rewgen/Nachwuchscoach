@@ -8,3 +8,9 @@ next-env.d.ts
 
 # Nutzdaten (SQLite + hochgeladene Medien) – nur der Ordner im Projektstamm!
 /daten/
+
+# Kinderdaten gehören nie ins (öffentliche) Repo
+*.xlsx
+*.csv
+*backup*.json
+*import*.json

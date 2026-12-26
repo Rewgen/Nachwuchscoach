@@ -1,36 +1,64 @@
-import { codeGueltig, istDaten, LEERE_DATEN, mische } from "./sync";
+// Server-Seite des Syncs: eine Ablage für verschlüsselte Pakete. Gemischt wird
+// auf dem Gerät; der ETag verhindert, dass zwei Geräte sich überschreiben.
 
-export interface BlobSpeicher {
-  lesen: (code: string) => Promise<unknown>;
-  schreiben: (code: string, daten: unknown) => Promise<void>;
+import { codeGueltig } from "./sync";
+
+export interface Ablage {
+  lesen: (id: string) => Promise<{ paket: string; etag: string } | null>;
+  /** Liefert den neuen ETag oder null, wenn inzwischen ein anderer Stand liegt. */
+  schreiben: (id: string, paket: string, etag: string | null) => Promise<string | null>;
+  /** Unverschlüsselter Altbestand (bis Dezember 2026), Schlüssel = Code */
+  altLesen: (code: string) => Promise<unknown>;
+  altLoeschen: (code: string) => Promise<void>;
 }
 
-const MAX_BYTES = 2_000_000;
+// Netlify-Funktionen nehmen höchstens 6 MB an.
+const MAX_BYTES = 5_000_000;
+const ID = /^[0-9a-f]{64}$/;
+const PAKET = /^v1\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/;
 
-const antwort = (status: number, inhalt: unknown) =>
+export const antwort = (status: number, inhalt: unknown) =>
   new Response(JSON.stringify(inhalt), {
     status,
     headers: { "content-type": "application/json", "cache-control": "no-store" },
   });
 
-export async function verarbeiteSync(anfrage: Request, speicher: BlobSpeicher): Promise<Response> {
+export async function koerperLesen(anfrage: Request, maxBytes: number): Promise<Record<string, unknown> | Response> {
   if (anfrage.method !== "POST") return antwort(405, { fehler: "Nur POST erlaubt" });
-
   const text = await anfrage.text();
-  if (text.length > MAX_BYTES) return antwort(413, { fehler: "Daten zu groß" });
-
-  let koerper: unknown;
+  if (text.length > maxBytes) return antwort(413, { fehler: "Daten zu groß" });
   try {
-    koerper = JSON.parse(text);
+    const k: unknown = JSON.parse(text);
+    if (k && typeof k === "object") return k as Record<string, unknown>;
   } catch {
-    return antwort(400, { fehler: "Ungültiges JSON" });
+    // unten behandelt
   }
-  const { code, daten } = (koerper ?? {}) as { code?: unknown; daten?: unknown };
-  if (typeof code !== "string" || !codeGueltig(code)) return antwort(400, { fehler: "Ungültiger Code" });
-  if (!istDaten(daten)) return antwort(400, { fehler: "Ungültige Daten" });
+  return antwort(400, { fehler: "Ungültiges JSON" });
+}
 
-  const gespeichert = await speicher.lesen(code);
-  const ergebnis = mische(istDaten(gespeichert) ? gespeichert : LEERE_DATEN, daten);
-  await speicher.schreiben(code, ergebnis);
-  return antwort(200, { daten: ergebnis, neu: !istDaten(gespeichert) });
+export async function verarbeiteSync(anfrage: Request, ablage: Ablage): Promise<Response> {
+  const k = await koerperLesen(anfrage, MAX_BYTES);
+  if (k instanceof Response) return k;
+
+  if (k.aktion === "altLesen" || k.aktion === "altLoeschen") {
+    if (typeof k.code !== "string" || !codeGueltig(k.code)) return antwort(400, { fehler: "Ungültiger Code" });
+    if (k.aktion === "altLesen") return antwort(200, { daten: (await ablage.altLesen(k.code)) ?? null });
+    await ablage.altLoeschen(k.code);
+    return antwort(200, {});
+  }
+
+  if (k.aktion !== "holen" && k.aktion !== "ablegen") {
+    return antwort(410, { fehler: "Veraltete App-Version – bitte neu laden" });
+  }
+  if (typeof k.id !== "string" || !ID.test(k.id)) return antwort(400, { fehler: "Ungültige ID" });
+
+  if (k.aktion === "holen") {
+    const stand = await ablage.lesen(k.id);
+    if (!stand) return antwort(200, { paket: null });
+    return antwort(200, stand.etag === k.etag ? { gleich: true } : stand);
+  }
+
+  if (typeof k.paket !== "string" || !PAKET.test(k.paket)) return antwort(400, { fehler: "Ungültiges Paket" });
+  const etag = await ablage.schreiben(k.id, k.paket, typeof k.etag === "string" ? k.etag : null);
+  return etag ? antwort(200, { etag }) : antwort(409, { fehler: "Anderer Stand vorhanden" });
 }

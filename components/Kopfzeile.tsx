@@ -2,17 +2,22 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, Cloud, CloudOff, LayoutGrid, RefreshCw, Settings2, TriangleAlert } from "lucide-react";
+import { CalendarDays, Cloud, CloudOff, LayoutGrid, RefreshCw, Settings2, TriangleAlert, Users } from "lucide-react";
+import { offeneGlueckwuensche } from "@/lib/geburtstage";
+import { heuteIso } from "@/lib/gestaltung";
 import { useSpeicher } from "@/lib/speicher";
 
 const BEREICHE = [
   { href: "/", label: "Übungen", Icon: LayoutGrid, passt: (p: string) => p === "/" || p.startsWith("/uebung") },
   { href: "/trainings", label: "Trainings", Icon: CalendarDays, passt: (p: string) => p.startsWith("/training") },
+  { href: "/kinder", label: "Kinder", Icon: Users, passt: (p: string) => p.startsWith("/kinder") },
   { href: "/einstellungen", label: "Einstellungen", Icon: Settings2, passt: (p: string) => p.startsWith("/einstellungen") },
 ];
 
 export default function Kopfzeile() {
   const pfad = usePathname();
+  const { bereit, daten } = useSpeicher();
+  const geburtstage = bereit ? offeneGlueckwuensche(daten, heuteIso()) : 0;
 
   return (
     <>
@@ -30,12 +35,14 @@ export default function Kopfzeile() {
                   <Link
                     key={href}
                     href={href}
-                    className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-[15px] font-extrabold transition-colors ${
+                    title={label}
+                    className={`relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-[15px] font-extrabold transition-colors ${
                       aktiv ? "bg-tinte text-white" : "text-tinte-weich hover:bg-black/5 hover:text-tinte"
                     }`}
                   >
                     <Icon className="h-4.5 w-4.5" strokeWidth={2.4} />
-                    {label}
+                    <span className="sr-only md:not-sr-only">{label}</span>
+                    {href === "/kinder" && <GeburtstagsZahl anzahl={geburtstage} klasse="-right-1 -top-1" />}
                   </Link>
                 );
               })}
@@ -45,7 +52,7 @@ export default function Kopfzeile() {
         </div>
       </header>
 
-      <nav className="print-verbergen fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t-2 border-linie bg-white pb-[env(safe-area-inset-bottom)] sm:hidden">
+      <nav className="print-verbergen fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t-2 border-linie bg-white pb-[env(safe-area-inset-bottom)] sm:hidden">
         {BEREICHE.map(({ href, label, Icon, passt }) => {
           const aktiv = passt(pfad);
           return (
@@ -56,8 +63,9 @@ export default function Kopfzeile() {
                 aktiv ? "text-primaer" : "text-tinte-leise"
               }`}
             >
-              <span className={`flex h-8 w-14 items-center justify-center rounded-full ${aktiv ? "bg-primaer-hell" : ""}`}>
+              <span className={`relative flex h-8 w-14 items-center justify-center rounded-full ${aktiv ? "bg-primaer-hell" : ""}`}>
                 <Icon className="h-5 w-5" strokeWidth={2.4} />
+                {href === "/kinder" && <GeburtstagsZahl anzahl={geburtstage} klasse="right-1.5 -top-0.5" />}
               </span>
               {label}
             </Link>
@@ -65,6 +73,18 @@ export default function Kopfzeile() {
         })}
       </nav>
     </>
+  );
+}
+
+function GeburtstagsZahl({ anzahl, klasse }: { anzahl: number; klasse: string }) {
+  if (anzahl === 0) return null;
+  return (
+    <span
+      className={`absolute ${klasse} flex h-5 min-w-5 items-center justify-center rounded-full bg-akzent px-1 text-[11px] font-black text-white tabular`}
+      aria-label={`${anzahl} ${anzahl === 1 ? "Geburtstag" : "Geburtstage"}`}
+    >
+      {anzahl}
+    </span>
   );
 }
 

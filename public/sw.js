@@ -1,15 +1,31 @@
 // Nachwuchscoach Service Worker: macht die App-Oberfläche offline nutzbar.
 // - Seiten (Navigationen): Netz zuerst, sonst Cache, sonst Startseite
 // - Next.js-Assets (gehashte Dateien): Cache zuerst
-// Favoriten und Merkliste liegen im localStorage und brauchen keinen Cache.
+// - Geburtstags-Benachrichtigungen: Der Server schickt nur das Datum, den Text
+//   mit den Namen hat die App vorher im Cache „nwc-erinnerungen“ abgelegt.
 
-const VERSION = "v5";
+const VERSION = "v6";
 const CACHE_SEITEN = `nachwuchscoach-seiten-${VERSION}`;
 const CACHE_STATISCH = `nachwuchscoach-statisch-${VERSION}`;
 const ALLE_CACHES = [CACHE_SEITEN, CACHE_STATISCH];
 
-self.addEventListener("install", () => {
+// Hauptseiten vorab laden, damit die Anwesenheit auch ohne Netz am Platz geht.
+const SEITEN = [
+  "/",
+  "/trainings",
+  "/training",
+  "/uebung",
+  "/kinder",
+  "/kinder/mitglieder",
+  "/kinder/warteliste",
+  "/einstellungen",
+];
+
+self.addEventListener("install", (ereignis) => {
   self.skipWaiting();
+  ereignis.waitUntil(
+    caches.open(CACHE_SEITEN).then((cache) => Promise.allSettled(SEITEN.map((seite) => cache.add(seite))))
+  );
 });
 
 self.addEventListener("activate", (ereignis) => {
@@ -76,3 +92,39 @@ async function cacheZuerst(cacheName, anfrage) {
     return Response.error();
   }
 }
+
+self.addEventListener("push", (ereignis) => {
+  ereignis.waitUntil(
+    (async () => {
+      const daten = ereignis.data ? ereignis.data.json() : {};
+      let text = { titel: "Geburtstag in deiner Gruppe", text: "Öffne die App, um zu sehen, wer es ist." };
+      if (daten.test) {
+        text = { titel: "Benachrichtigungen klappen", text: "So meldet sich die App, wenn ein Kind Geburtstag hat." };
+      } else {
+        const antwort = await (await caches.open("nwc-erinnerungen")).match("/erinnerungen.json");
+        const plan = antwort ? await antwort.json() : {};
+        if (plan[daten.tag]) text = plan[daten.tag];
+      }
+      await self.registration.showNotification(text.titel, {
+        body: text.text,
+        icon: "/icon-192.png",
+        lang: "de",
+        tag: daten.test ? "test" : `geburtstag-${daten.tag}`,
+      });
+    })()
+  );
+});
+
+self.addEventListener("notificationclick", (ereignis) => {
+  ereignis.notification.close();
+  ereignis.waitUntil(
+    (async () => {
+      const fenster = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      if (fenster.length > 0) {
+        await fenster[0].focus();
+        return fenster[0].navigate("/kinder");
+      }
+      return self.clients.openWindow("/kinder");
+    })()
+  );
+});

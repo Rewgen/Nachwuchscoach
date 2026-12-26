@@ -2,22 +2,49 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { START_KATEGORIEN } from "./gestaltung";
-import { codeGueltig, codeNormalisieren, LEERE_DATEN, mische, neuerCode } from "./sync";
-import type { Altersklasse, Daten, Kategorie, Ort, Stundenteil, Training, Uebung, Vorlage } from "./types";
+import { START_GRUPPEN } from "./kinder";
+import { LEERE_DATEN, mische } from "./sync";
+import { abgleichen, Abgleichfehler, codeGueltig, codeNormalisieren, neuerCode, type Merkstand } from "./sync-client";
+import type {
+  Altersklasse,
+  Anwesend,
+  Daten,
+  Gruppe,
+  Kategorie,
+  Kind,
+  Ort,
+  Stundenteil,
+  Termin,
+  Training,
+  Uebung,
+  Vorlage,
+} from "./types";
 import { datenNormalisieren, passenderBaustein, START_VORLAGEN } from "./vorlagen";
 
 // Alle Daten liegen lokal (localStorage) und werden – falls ein Sync-Code
-// eingerichtet ist – automatisch über /api/sync (Netlify Blobs) abgeglichen.
+// eingerichtet ist – automatisch und verschlüsselt über /api/sync abgeglichen.
 
 const SCHLUESSEL = {
   daten: "nwc2-daten",
   code: "nwc2-sync-code",
+  eigenerCode: "nwc2-sync-eigener-code",
   zuletzt: "nwc2-sync-zuletzt",
   ansicht: "nwc2-ansicht",
   tipps: "nwc2-tipps",
 };
 
-const START: Daten = { ...LEERE_DATEN, kategorien: START_KATEGORIEN, vorlagen: START_VORLAGEN };
+const START: Daten = {
+  ...LEERE_DATEN,
+  kategorien: START_KATEGORIEN,
+  vorlagen: START_VORLAGEN,
+  gruppen: START_GRUPPEN,
+};
+
+/** Eintrag mit frischem Zeitstempel ersetzen oder anhängen. */
+function ablegen<T extends { id: string; geaendert: number }>(liste: T[], eintrag: T): T[] {
+  const neu = { ...eintrag, geaendert: Date.now() };
+  return liste.some((x) => x.id === neu.id) ? liste.map((x) => (x.id === neu.id ? neu : x)) : [...liste, neu];
+}
 
 function lesen<T>(schluessel: string, standard: T): T {
   try {
@@ -76,10 +103,19 @@ interface Speicher {
   vorlageLoeschen: (id: string) => void;
   tipps: boolean;
   setTipps: (an: boolean) => void;
+  kindSpeichern: (...kinder: Kind[]) => void;
+  kindLoeschen: (id: string) => void;
+  gruppeSpeichern: (g: Gruppe) => void;
+  gruppeLoeschen: (id: string) => void;
+  terminSpeichern: (t: Termin) => void;
+  terminLoeschen: (id: string) => void;
+  /** Trägt für die Kinder denselben Status ein; legt den Termin bei Bedarf an. */
+  anwesenheitSetzen: (t: Termin, kindIds: string[], s: Anwesend | null) => void;
   importieren: (d: Daten) => void;
   sync: { code: string | null; status: SyncStatus; zuletzt: number | null; meldung: string };
   syncEinrichten: () => void;
-  syncVerbinden: (eingabe: string) => boolean;
+  /** Liefert eine Fehlermeldung oder null bei Erfolg. */
+  syncVerbinden: (eingabe: string) => Promise<string | null>;
   syncTrennen: () => void;
   jetztSyncen: () => void;
   ansicht: "karten" | "tabelle";
@@ -106,6 +142,7 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
   const laeuftRef = useRef(false);
   const nochmalRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const merkstandRef = useRef<Merkstand | null>(null);
 
   const setDaten = useCallback((f: (alt: Daten) => Daten) => {
     setDatenState((alt) => {
@@ -125,27 +162,23 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
     laeuftRef.current = true;
     setStatus("laeuft");
     try {
-      const res = await fetch("/api/sync", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ code: c, daten: datenRef.current }),
+      const merkstand = await abgleichen(c, () => datenRef.current, merkstandRef.current, {
+        eigenerCode: lesen(SCHLUESSEL.eigenerCode, "") === c,
       });
-      if (!res.ok) {
-        const text = res.status === 404 ? "Sync-Server nicht erreichbar (nur in der Live-Version verfügbar)." : `Fehler ${res.status}`;
-        throw Object.assign(new Error(text), { fachlich: true });
-      }
-      const { daten: entfernt } = (await res.json()) as { daten: Daten };
       if (codeRef.current !== c) return;
-      setDaten((lokal) => datenNormalisieren(mische(entfernt, lokal)));
+      if (merkstand !== merkstandRef.current) {
+        merkstandRef.current = merkstand;
+        setDaten((lokal) => datenNormalisieren(mische(merkstand.daten, lokal)));
+      }
       const jetzt = Date.now();
       setZuletzt(jetzt);
       schreiben(SCHLUESSEL.zuletzt, jetzt);
       setStatus("ok");
       setMeldung("");
     } catch (e) {
-      const fachlich = (e as { fachlich?: boolean }).fachlich;
+      const fachlich = e instanceof Abgleichfehler;
       setStatus(fachlich ? "fehler" : "offline");
-      setMeldung(fachlich ? (e as Error).message : "Keine Verbindung – Änderungen werden nachgereicht.");
+      setMeldung(fachlich ? e.message : "Keine Verbindung – Änderungen werden nachgereicht.");
     } finally {
       laeuftRef.current = false;
       if (nochmalRef.current) {
@@ -342,28 +375,102 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
     schreiben(SCHLUESSEL.tipps, an);
   }, []);
 
-  const importieren = useCallback((fremd: Daten) => aendern((d) => mische(d, fremd)), [aendern]);
+  const kindSpeichern = useCallback(
+    (...kinder: Kind[]) => aendern((d) => ({ ...d, kinder: kinder.reduce(ablegen, d.kinder) })),
+    [aendern]
+  );
+
+  const kindLoeschen = useCallback(
+    (id: string) =>
+      aendern((d) => {
+        const jetzt = Date.now();
+        return {
+          ...d,
+          kinder: d.kinder.filter((k) => k.id !== id),
+          geloescht: { ...d.geloescht, [id]: jetzt },
+        };
+      }),
+    [aendern]
+  );
+
+  const gruppeSpeichern = useCallback(
+    (g: Gruppe) => aendern((d) => ({ ...d, gruppen: ablegen(d.gruppen, g) })),
+    [aendern]
+  );
+
+  const gruppeLoeschen = useCallback(
+    (id: string) =>
+      aendern((d) => ({
+        ...d,
+        gruppen: d.gruppen.filter((g) => g.id !== id),
+        geloescht: { ...d.geloescht, [id]: Date.now() },
+      })),
+    [aendern]
+  );
+
+  const terminSpeichern = useCallback(
+    (t: Termin) => aendern((d) => ({ ...d, termine: ablegen(d.termine, t) })),
+    [aendern]
+  );
+
+  const terminLoeschen = useCallback(
+    (id: string) =>
+      aendern((d) => ({
+        ...d,
+        termine: d.termine.filter((t) => t.id !== id),
+        geloescht: { ...d.geloescht, [id]: Date.now() },
+      })),
+    [aendern]
+  );
+
+  const anwesenheitSetzen = useCallback(
+    (t: Termin, kindIds: string[], s: Anwesend | null) =>
+      aendern((d) => {
+        const aktuell = d.termine.find((x) => x.id === t.id) ?? t;
+        const z = Date.now();
+        const anwesenheit = { ...aktuell.anwesenheit };
+        for (const id of kindIds) anwesenheit[id] = { s, z };
+        return { ...d, termine: ablegen(d.termine, { ...aktuell, anwesenheit }) };
+      }),
+    [aendern]
+  );
+
+  const importieren = useCallback(
+    (fremd: Daten) => aendern((d) => datenNormalisieren(mische(d, fremd))),
+    [aendern]
+  );
 
   const codeSetzen = useCallback((c: string | null) => {
     codeRef.current = c;
+    merkstandRef.current = null;
     setCode(c);
     schreiben(SCHLUESSEL.code, c);
   }, []);
 
   const syncEinrichten = useCallback(() => {
-    codeSetzen(neuerCode());
+    const c = neuerCode();
+    schreiben(SCHLUESSEL.eigenerCode, c);
+    codeSetzen(c);
     void hochladen();
   }, [codeSetzen, hochladen]);
 
   const syncVerbinden = useCallback(
-    (eingabe: string) => {
+    async (eingabe: string) => {
       const c = codeNormalisieren(eingabe);
-      if (!codeGueltig(c)) return false;
-      codeSetzen(c);
+      if (!codeGueltig(c)) return "Der Code hat 12 Zeichen, z. B. AB3K-7PQR-W2XZ.";
+      try {
+        // Erst prüfen, ob es unter dem Code etwas gibt – sonst war es ein Tippfehler.
+        const merkstand = await abgleichen(c, () => datenRef.current, null, { mussExistieren: true });
+        codeSetzen(c);
+        merkstandRef.current = merkstand;
+        setDaten((lokal) => datenNormalisieren(mische(merkstand.daten, lokal)));
+      } catch (e) {
+        return e instanceof Abgleichfehler ? e.message : "Keine Verbindung – versuch es gleich noch einmal.";
+      }
       void hochladen();
-      return true;
+      return null;
     },
-    [codeSetzen, hochladen]
+    [codeSetzen, hochladen, setDaten]
   );
 
   const syncTrennen = useCallback(() => {
@@ -406,6 +513,13 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
       zumTraining,
       vorlageSpeichern,
       vorlageLoeschen,
+      kindSpeichern,
+      kindLoeschen,
+      gruppeSpeichern,
+      gruppeLoeschen,
+      terminSpeichern,
+      terminLoeschen,
+      anwesenheitSetzen,
       tipps,
       setTipps,
       importieren,
@@ -437,6 +551,13 @@ export function SpeicherProvider({ children }: { children: React.ReactNode }) {
     zumTraining,
     vorlageSpeichern,
     vorlageLoeschen,
+    kindSpeichern,
+    kindLoeschen,
+    gruppeSpeichern,
+    gruppeLoeschen,
+    terminSpeichern,
+    terminLoeschen,
+    anwesenheitSetzen,
     tipps,
     setTipps,
     importieren,
